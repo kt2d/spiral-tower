@@ -1,0 +1,90 @@
+# Build the Godot Web export from source and deploy it to GitHub Pages.
+# The wasm build never enters git history; pushing to main updates the site.
+# One-time setup: Settings -> Pages -> Build and deployment -> Source:
+# "GitHub Actions".
+name: Deploy Web build to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.2.2-stable
+  GODOT_TEMPLATE_DIR: 4.2.2.stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Godot Web export template
+        id: template-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-web-template-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot and Web export template
+        if: steps.template-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o /tmp/godot.zip \
+            "${base}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -o /tmp/godot.zip -d /tmp/godot
+          # The full template pack is ~850 MB; only the Web release
+          # template (~8 MB) is needed, and only that part is cached.
+          curl -fsSL -o /tmp/templates.tpz \
+            "${base}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          mkdir -p "$dest"
+          unzip -o -j /tmp/templates.tpz \
+            'templates/version.txt' 'templates/web_release.zip' -d "$dest"
+
+      - name: Download Godot binary (template was cached)
+        if: steps.template-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o /tmp/godot.zip \
+            "${base}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -o /tmp/godot.zip -d /tmp/godot
+
+      - name: Export Web build
+        run: |
+          set -euo pipefail
+          mkdir -p build/web
+          "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" \
+            --headless --path . --export-release "Web" build/web/index.html
+          test -f build/web/index.html
+          test -f build/web/index.wasm
+          touch build/web/.nojekyll
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+          include-hidden-files: true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
