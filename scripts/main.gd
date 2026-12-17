@@ -35,6 +35,7 @@ var current_platform_x := -380.0
 var target_platform: StaticBody2D
 var kill_y := 0.0  # deadline line itself; crossing it ends the run
 var hud_note := ""
+var last_button := -1
 var hud_note_until := 0
 var game_over := false
 var start_msec := 0
@@ -61,6 +62,19 @@ var total_height := 0.0
 var run_time_left := 0.0
 var low_bonus := false
 var pad_jump_held := false
+var trigger_prev := false
+var touch_dir := 0.0
+var touch_jump := false
+var touch_left := false
+var touch_right := false
+var touch_jump_x := false
+var touch_jump_y := false
+var touch_jump_zone := false
+var touch_jump_zone_indices := {}  # fingers held in the bottom-right Jump zone
+var touch_consumed := {}  # pad-zone fingers: their release must not place/flick
+var touch_starts := {}  # placement/flick finger index -> press position
+var touch_centers: Array[Vector2] = []  # virtual pad buttons, for direct-touch exclusion
+var stone_stick_dir := 0  # left-stick dialog selection edge state
 var jump_held_prev := false
 var anim_time := 0.0
 var facing := 1.0
@@ -79,6 +93,12 @@ const VIEW_H := 720.0
 
 
 func _ready() -> void:
+	var font := load("res://assets/NotoSansJP-subset.ttf") as Font
+	if font:
+		var theme := Theme.new()
+		theme.default_font = font
+		theme.default_font_size = 20
+		get_tree().root.theme = theme
 	randomize()
 	_open_log()
 	_build_background()
@@ -93,9 +113,12 @@ func _ready() -> void:
 	dl.add_child(dialog_label)
 	add_child(dl)
 	overlay_label = Label.new()
-	overlay_label.position = Vector2(340, 240)
-	overlay_label.add_theme_font_size_override("font_size", 40)
-	overlay_label.text = "螺旋の塔\nEnter で開始"
+	overlay_label.position = Vector2(300, 110)
+	overlay_label.add_theme_font_size_override("font_size", 28)
+	if DisplayServer.is_touchscreen_available():
+		overlay_label.text = "螺旋の塔\n\n移動: 左の十字キー\nジャンプ: 右の Jump ボタン\nブロック配置: 画面をタップ\nブロック変更: 左右フリック\nデッキリセット: Select   次ループ延長: E\nポーズ: Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。\nStart で開始"
+	else:
+		overlay_label.text = "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / X・Y ボタン\nブロック配置: クリック / 右スティック + A・B\nブロック変更: 1-4 / L・R ボタン\nデッキリセット: R / Select   次ループ延長: E\nポーズ: P・Esc / Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。\nEnter / A ボタンで開始"
 	var ol := CanvasLayer.new()
 	# Above the pause panel (layer 1), or the panel hides the pause text.
 	ol.layer = 2
@@ -111,6 +134,7 @@ func _ready() -> void:
 	pl.layer = 1
 	pl.add_child(pause_panel)
 	add_child(pl)
+	_build_touch()
 	_build_ghost()
 	_build_sfx()
 	_start_run()
@@ -303,6 +327,142 @@ func _download_log() -> void:
 	""" % JSON.stringify(text))
 
 
+func _refresh_touch_state() -> void:
+	# Track each side/button separately so releasing one of two held
+	# buttons does not cancel the other (multi-touch).
+	touch_dir = (1.0 if touch_right else 0.0) - (1.0 if touch_left else 0.0)
+	touch_jump = touch_jump_x or touch_jump_y or touch_jump_zone
+
+
+func _touch_button(text: String, center: Vector2, on_down: Callable,
+		on_up: Callable, arrow := Vector2.ZERO, radius := 42.0) -> void:
+	# TouchScreenButton handles multi-touch natively; the circle and
+	# label are drawn in code so the pad reads as a pad, not bare text.
+	var b := TouchScreenButton.new()
+	var shape := CircleShape2D.new()
+	shape.radius = radius
+	b.shape = shape
+	b.position = center
+	var circle := Polygon2D.new()
+	var circle_pts := PackedVector2Array()
+	for i in 24:
+		var a := TAU * float(i) / 24.0
+		circle_pts.append(Vector2(cos(a), sin(a)) * radius)
+	circle.polygon = circle_pts
+	circle.color = Color(0.08, 0.08, 0.14, 0.55)
+	b.add_child(circle)
+	if arrow != Vector2.ZERO:
+		var tri := Polygon2D.new()
+		var side := Vector2(-arrow.y, arrow.x)
+		tri.polygon = PackedVector2Array([
+			arrow * 18.0, -arrow * 12.0 + side * 14.0,
+			-arrow * 12.0 - side * 14.0])
+		tri.color = Color(1, 1, 1, 0.85)
+		b.add_child(tri)
+	else:
+		var label := Label.new()
+		label.text = text
+		label.position = Vector2(-45, -24)
+		label.size = Vector2(90, 48)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", 16)
+		b.add_child(label)
+	b.pressed.connect(on_down)
+	b.released.connect(on_up)
+	touch_centers.append(center)
+	var layer := CanvasLayer.new()
+	layer.add_child(b)
+	add_child(layer)
+
+
+func _touch_cycle(step: int) -> void:
+	if paused or stone_dialog or game_over:
+		return
+	var order := ["wide", "small", "high", "sturdy"]
+	selected = order[(order.find(selected) + step + 4) % 4]
+	_update_hud()
+
+
+func _build_touch() -> void:
+	if not DisplayServer.is_touchscreen_available():
+		return
+	# Standard pad layout, mirroring the controller mapping:
+	# d-pad left, A/B/X/Y diamond right (Y top, X left, B right,
+	# A bottom), L/R shoulders, Select/Start/+Loop bottom centre.
+	_touch_button("", Vector2(155, 500),
+		func() -> void:
+			if stone_dialog:
+				stone_index = (stone_index + 3) % 4
+				_refresh_stone_dialog(),
+		func() -> void: pass, Vector2.UP)
+	_touch_button("", Vector2(70, 585),
+		func() -> void:
+			touch_left = true
+			_refresh_touch_state(),
+		func() -> void:
+			touch_left = false
+			_refresh_touch_state(), Vector2.LEFT)
+	_touch_button("", Vector2(240, 585),
+		func() -> void:
+			touch_right = true
+			_refresh_touch_state(),
+		func() -> void:
+			touch_right = false
+			_refresh_touch_state(), Vector2.RIGHT)
+	_touch_button("", Vector2(155, 670),
+		func() -> void:
+			if stone_dialog:
+				stone_index = (stone_index + 1) % 4
+				_refresh_stone_dialog(),
+		func() -> void: pass, Vector2.DOWN)
+	_touch_button("Jump", Vector2(1125, 585),
+		func() -> void:
+			if waiting_start:
+				waiting_start = false
+				overlay_label.visible = false
+				jump_held_prev = true
+			elif game_over:
+				_start_run()
+			elif stone_dialog:
+				_stone_choice(stone_index + 1)
+			touch_jump_y = true
+			_refresh_touch_state(),
+		func() -> void:
+			touch_jump_y = false
+			_refresh_touch_state(), Vector2.ZERO, 72.0)
+	_touch_button("Select\nReset", Vector2(520, 670),
+		func() -> void: _deck_reset(),
+		func() -> void: pass)
+	_touch_button("||", Vector2(1210, 70),
+		func() -> void:
+			if waiting_start:
+				waiting_start = false
+				overlay_label.visible = false
+			elif game_over:
+				_start_run()
+			elif not stone_dialog and not transitioning:
+				_set_paused(not paused),
+		func() -> void: pass)
+	_touch_button("E\n+Loop", Vector2(760, 670),
+		func() -> void: _lengthen_loop(),
+		func() -> void: pass)
+
+
+func _touch_place() -> void:
+	if paused or waiting_start or game_over or stone_dialog or transitioning:
+		return
+	# Without a right stick the cursor never moves, so place relative
+	# to the player; direct screen touch remains the precise route.
+	var base := pad_cursor if pad_cursor_active \
+			else player.position + Vector2(120, -160)
+	var at := Vector2(snappedf(base.x, p.grid), snappedf(base.y, p.grid))
+	if at.distance_to(player.position) <= p.place_range:
+		_place_block(at)
+	else:
+		sfx_denied.play()
+
+
 func _start_run() -> void:
 	for c in get_children():
 		if c.is_in_group("world"):
@@ -469,6 +629,7 @@ func _lengthen_loop() -> void:
 func _open_stone_dialog() -> void:
 	stone_dialog = true
 	stone_index = 1
+	stone_stick_dir = 0
 	sfx_loop.play()
 	_refresh_stone_dialog()
 	dialog_label.visible = true
@@ -632,6 +793,29 @@ func _set_paused(value: bool) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion and event.axis == 7 and stone_dialog:
+		var ddir := 0
+		if event.axis_value > 0.6:
+			ddir = 1
+		elif event.axis_value < -0.6:
+			ddir = -1
+		if ddir != 0 and ddir != stone_stick_dir:
+			stone_index = (stone_index + ddir + 4) % 4
+			_refresh_stone_dialog()
+		stone_stick_dir = ddir
+		return
+	if event is InputEventJoypadMotion and stone_dialog and not paused \
+			and event.axis == JOY_AXIS_LEFT_Y:
+		var dir := 0
+		if event.axis_value > 0.6:
+			dir = 1
+		elif event.axis_value < -0.6:
+			dir = -1
+		if dir != 0 and dir != stone_stick_dir:
+			stone_index = (stone_index + dir + 4) % 4
+			_refresh_stone_dialog()
+		stone_stick_dir = dir
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_L:
 			_download_log()
@@ -672,51 +856,119 @@ func _input(event: InputEvent) -> void:
 					_start_run()
 		_update_hud()
 	if event is InputEventJoypadButton and event.pressed:
+		last_button = event.button_index
+		_update_hud("pad button: %d" % event.button_index)
 		if paused:
-			if event.button_index == JOY_BUTTON_START:
+			if event.button_index == 11:
 				_set_paused(false)
 			return
-		if event.button_index == JOY_BUTTON_START and not waiting_start \
+		if event.button_index == 11 and not waiting_start \
 				and not game_over and not stone_dialog and not transitioning:
 			_set_paused(true)
 			return
 		pad_cursor_active = true
 		if stone_dialog:
 			match event.button_index:
-				JOY_BUTTON_DPAD_UP:
+				12:
 					stone_index = (stone_index + 3) % 4
 					_refresh_stone_dialog()
-				JOY_BUTTON_DPAD_DOWN:
+				13:
 					stone_index = (stone_index + 1) % 4
 					_refresh_stone_dialog()
-				JOY_BUTTON_A, JOY_BUTTON_START:
+				0:
 					_stone_choice(stone_index + 1)
 			return
-		if waiting_start and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
+		if waiting_start and event.button_index in [0, 3, 11]:
 			waiting_start = false
 			overlay_label.visible = false
 			jump_held_prev = true
 			return
+		if game_over and event.button_index in [0, 1,
+				3, 4, 11]:
+			_start_run()
+			return
 		match event.button_index:
-			JOY_BUTTON_X:
-				selected = {"wide": "small", "small": "high", "high": "sturdy", "sturdy": "wide"}[selected]
-			JOY_BUTTON_Y:
-				selected = {"wide": "sturdy", "sturdy": "high", "high": "small", "small": "wide"}[selected]
-			JOY_BUTTON_LEFT_SHOULDER:
+			12:
 				_lengthen_loop()
-			JOY_BUTTON_RIGHT_SHOULDER:
+			13, 10:
+				_deck_reset()
+			6:
+				selected = {"wide": "sturdy", "sturdy": "high", "high": "small", "small": "wide"}[selected]
+			7:
+				selected = {"wide": "small", "small": "high", "high": "sturdy", "sturdy": "wide"}[selected]
+			0, 1:
 				if not game_over:
 					var at := Vector2(snappedf(pad_cursor.x, p.grid), snappedf(pad_cursor.y, p.grid))
 					if at.distance_to(player.position) <= p.place_range:
 						_place_block(at)
 					else:
 						sfx_denied.play()
-			JOY_BUTTON_B:
-				_deck_reset()
-			JOY_BUTTON_START:
-				if game_over:
-					_start_run()
 		_update_hud()
+	if event is InputEventScreenTouch:
+		# A finger that went down on the pad is consumed whole: sliding
+		# off the pad and releasing must not turn into a flick/placement.
+		if not event.pressed and touch_consumed.has(event.index):
+			touch_consumed.erase(event.index)
+			if touch_jump_zone_indices.has(event.index):
+				touch_jump_zone_indices.erase(event.index)
+				touch_jump_zone = not touch_jump_zone_indices.is_empty()
+				_refresh_touch_state()
+			return
+		if paused:
+			return
+		# Whole pad zones are excluded from direct-touch placement, and
+		# the bottom-right zone is Jump itself, not just a dead area:
+		# touching anywhere there presses (and holding holds) Jump,
+		# with the same Enter equivalents as the Jump button.
+		var in_jump_zone: bool = event.position.y > 430.0 \
+				and event.position.x > 940.0
+		var on_pad: bool = in_jump_zone or (event.position.y > 430.0 \
+				and event.position.x < 340.0)
+		for c in touch_centers:
+			if event.position.distance_to(c) <= 90.0:
+				on_pad = true
+				break
+		if event.pressed and on_pad:
+			touch_consumed[event.index] = true
+			if in_jump_zone:
+				if waiting_start:
+					waiting_start = false
+					overlay_label.visible = false
+					jump_held_prev = true
+				elif game_over:
+					_start_run()
+				elif stone_dialog:
+					_stone_choice(stone_index + 1)
+				touch_jump_zone_indices[event.index] = true
+				touch_jump_zone = true
+				_refresh_touch_state()
+			return
+		if game_over or stone_dialog or waiting_start:
+			return
+		if event.pressed:
+			touch_starts[event.index] = event.position
+		else:
+			if not touch_starts.has(event.index):
+				return
+			var start: Vector2 = touch_starts[event.index]
+			touch_starts.erase(event.index)
+			if on_pad:
+				return  # slid onto the pad: cancel, do not place/flick
+			var dx: float = event.position.x - start.x
+			if absf(dx) > 60.0:
+				# Horizontal flick cycles block selection.
+				_touch_cycle(1 if dx > 0.0 else -1)
+			else:
+				var at := _snapped_mouse(event.position)
+				if at.distance_to(player.position) <= p.place_range:
+					_place_block(at)
+				else:
+					sfx_denied.play()
+	if event is InputEventScreenDrag:
+		var at := _snapped_mouse(event.position + Vector2(0, -70))
+		ghost.position = at
+		pad_cursor = at
+		pad_cursor_active = true
 	if event is InputEventMouseMotion and not paused:
 		pad_cursor_active = false
 	if event is InputEventMouseButton and event.pressed \
@@ -789,9 +1041,9 @@ func _physics_process(delta: float) -> void:
 			combo = 0
 			combo_timer = 0.0
 
-	pad_jump_held = Input.is_joy_button_pressed(0, JOY_BUTTON_A) \
-		or Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_UP)
-	var jump_held := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
+	pad_jump_held = Input.is_joy_button_pressed(0, 3) \
+		or Input.is_joy_button_pressed(0, 4)
+	var jump_held := touch_jump or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
 			or Input.is_key_pressed(KEY_UP) or pad_jump_held
 	if jump_held and not jump_held_prev:
 		jump_buffer = p.jump_buffer_time
@@ -799,14 +1051,25 @@ func _physics_process(delta: float) -> void:
 		jump_buffer -= delta
 	jump_held_prev = jump_held
 
-	var dir := 0.0
+	if (Input.is_joy_button_pressed(0, 8) \
+			or Input.is_joy_button_pressed(0, 9)) \
+			and not trigger_prev and not game_over:
+		var at := Vector2(snappedf(pad_cursor.x, p.grid), snappedf(pad_cursor.y, p.grid))
+		if at.distance_to(player.position) <= p.place_range:
+			_place_block(at)
+		else:
+			sfx_denied.play()
+	trigger_prev = Input.is_joy_button_pressed(0, 8) \
+		or Input.is_joy_button_pressed(0, 9)
+	var dir := touch_dir
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		dir -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		dir += 1.0
-	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_LEFT):
+	var dpad_x := Input.get_joy_axis(0, 6)
+	if dpad_x < -0.5:
 		dir -= 1.0
-	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_RIGHT):
+	elif dpad_x > 0.5:
 		dir += 1.0
 	var axis := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	if absf(axis) > 0.2:
@@ -845,7 +1108,7 @@ func _physics_process(delta: float) -> void:
 		sfx_jump.play()
 		_log("jump", {"combo": combo, "mp_gain": gain, "mp": mp})
 		_update_hud()
-	if not (Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
+	if not (touch_jump or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
 			or Input.is_key_pressed(KEY_UP) or pad_jump_held) \
 			and player.velocity.y < p.jump_velocity * p.jump_cut_mult:
 		player.velocity.y = p.jump_velocity * p.jump_cut_mult
@@ -921,6 +1184,9 @@ func _animate_player(delta: float, grounded: bool) -> void:
 
 
 func _draw() -> void:
+	# Placement range around the player (important without a cursor).
+	draw_arc(player.position, p.place_range, 0.0, TAU, 64,
+		Color(1, 1, 1, 0.18), 2.0)
 	# Deadline line (drawn where it actually kills) and target marker.
 	draw_line(Vector2(-640, kill_y), Vector2(640, kill_y),
 		Color(0.9, 0.3, 0.3, 0.7), 3.0)
