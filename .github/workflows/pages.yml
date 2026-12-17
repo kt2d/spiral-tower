@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GODOT_VERSION: 4.2.2-stable
-  GODOT_TEMPLATE_DIR: 4.2.2.stable
+  GODOT_VERSION: 4.3-stable
+  GODOT_TEMPLATE_DIR: 4.3.stable
 
 jobs:
   build:
@@ -50,7 +50,7 @@ jobs:
           dest="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
           mkdir -p "$dest"
           unzip -o -j /tmp/templates.tpz \
-            'templates/version.txt' 'templates/web_release.zip' -d "$dest"
+            'templates/version.txt' 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' -d "$dest"
 
       - name: Download Godot binary (template was cached)
         if: steps.template-cache.outputs.cache-hit == 'true'
