@@ -1,0 +1,61 @@
+class_name Params
+extends RefCounted
+
+# All tuning values live here. Edit and rerun; no other file needs changes.
+# Action feel is the primary validation target, so these are deliberately
+# exposed rather than buried in logic.
+
+# --- Player action ---
+var move_speed := 260.0
+var accel := 2400.0
+var decel := 2600.0
+var air_control := 0.75
+var gravity := 1500.0
+var fall_gravity_mult := 1.45
+var jump_velocity := -560.0
+var jump_cut_mult := 0.45
+var coyote_time := 0.10
+var jump_buffer_time := 0.12
+var max_fall_speed := 820.0
+var runup_jump_bonus := 0.12      # max extra jump height from horizontal speed
+var brake_penalty := 0.55         # decel scale at full speed (harder to stop)
+
+# --- Tower / loop ---
+var loop_distance := 260.0        # first loop: start and goal close
+var loop_distance_step := 36.0    # grows each loop...
+var loop_distance_max := 560.0    # ...to barely reachable with the deck
+var loop_distance_short := 360.0
+var loop_distance_long := 560.0
+var reset_distance := 340.0       # next loop distance after deck reset
+var tower_rise_speed := 8.0       # deadline rise px/s, first loop
+var tower_rise_step := 2.5        # faster each loop
+var tower_rise_max := 34.0
+var platform_width := 300.0
+var run_time_limit := 180.0       # sec; height within the limit is the score
+
+# --- Deck (fixed set for MVP) ---
+var deck_wide := 3
+var deck_small := 5
+var deck_high := 2
+var deck_sturdy := 1
+
+# --- Blocks: size in px, jump_mult applies when jumping from it ---
+var block_defs := {
+	"wide":  {"size": Vector2(128, 20), "jump_mult": 1.0, "friction": 0.18, "durability": 6.0,  "color": Color(0.35, 0.75, 0.45)},
+	"small": {"size": Vector2(56, 20),  "jump_mult": 1.0, "friction": 1.0, "durability": 4.0,  "color": Color(0.95, 0.80, 0.35)},
+	"high":  {"size": Vector2(72, 28),  "jump_mult": 1.35, "friction": 1.0, "durability": 3.0, "color": Color(0.85, 0.45, 0.85)},
+	"sturdy": {"size": Vector2(56, 20), "jump_mult": 1.0, "friction": 1.0, "durability": 9999.0, "color": Color(0.55, 0.55, 0.60)},
+}
+
+# --- MP / combo ---
+var mp_base := 1.0
+var combo_growth := 1.35          # MP gain = mp_base * combo_growth^(combo-1)
+var combo_window := 1.5           # sec after landing to jump again or combo ends
+var mp_max := 36.0                # MP cap (3x the E cost); stops runaway farming
+var mp_speed_cost := 12.0         # spend to raise next loop distance
+var mp_speed_step := 90.0
+
+# --- Placement ---
+var grid := 20.0
+var place_range := 560.0
+var player_clearance := 24.0      # no-placement margin around player          # max distance from player to place
