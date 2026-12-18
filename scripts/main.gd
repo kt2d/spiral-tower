@@ -160,6 +160,16 @@ func _make_texture(size: Vector2, color: Color, border: Color,
 		stripes: bool = false) -> ImageTexture:
 	var img := Image.create(int(size.x), int(size.y), false, Image.FORMAT_RGBA8)
 	img.fill(color)
+	# Chunky voxel cells.
+	var cell := 14
+	for x in int(size.x):
+		for y in int(size.y):
+			var cx := x / cell
+			var cy := y / cell
+			var shade := 0.85 + 0.15 * float((cx * 7 + cy * 13) % 3) / 2.0
+			if x % cell == 0 or y % cell == 0:
+				shade *= 0.65
+			img.set_pixel(x, y, color * shade)
 	if stripes:
 		# Diagonal stripes mark the slippery Wide block at a glance.
 		for x in int(size.x):
@@ -204,12 +214,13 @@ func _make_char_frame(leg_a: int, leg_b: int, arm: int, lean: int) -> ImageTextu
 	# Tiny procedural character: head, body, arms, legs. Poses differ per frame.
 	var img := Image.create(36, 44, false, Image.FORMAT_RGBA8)
 	var skin := Color(0.98, 0.80, 0.62)
-	var cloth := Color(0.90, 0.45, 0.25)
-	var pants := Color(0.25, 0.35, 0.70)
-	var hair := Color(0.30, 0.20, 0.12)
+	var cloth := Color(0.35, 0.30, 0.75)
+	var pants := Color(0.25, 0.22, 0.55)
+	var hair := Color(0.20, 0.16, 0.45)
 	var rects := [
 		[Rect2i(12 + lean, 2, 12, 12), skin],
-		[Rect2i(12 + lean, 0, 12, 5), hair],
+		[Rect2i(8 + lean, 0, 20, 4), hair],
+		[Rect2i(14 + lean, -6, 8, 6), hair],
 		[Rect2i(11 + lean, 14, 14, 14), cloth],
 		[Rect2i(6 + lean, 15 + arm, 5, 12), cloth],
 		[Rect2i(25 + lean, 15 - arm, 5, 12), cloth],
