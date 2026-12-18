@@ -357,6 +357,11 @@ func _touch_button(text: String, center: Vector2, on_down: Callable,
 		on_up: Callable, arrow := Vector2.ZERO, radius := 42.0) -> void:
 	# TouchScreenButton handles multi-touch natively; the circle and
 	# label are drawn in code so the pad reads as a pad, not bare text.
+	# Smaller screens get relatively larger pad buttons; iPad landscape
+	# (the reference size) keeps the current size.
+	var win := DisplayServer.window_get_size()
+	var scale_factor := clampf(1280.0 / maxf(float(win.x), 1.0), 1.0, 1.8)
+	radius *= scale_factor
 	var b := TouchScreenButton.new()
 	var shape := CircleShape2D.new()
 	shape.radius = radius
