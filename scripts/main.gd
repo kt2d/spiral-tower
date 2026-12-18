@@ -287,8 +287,10 @@ func _build_hud() -> void:
 	fs.text = "Full"
 	fs.position = Vector2(16, 90)
 	fs.size = Vector2(120, 64)
-	fs.pressed.connect(func() -> void:
-		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+	fs.button_down.connect(func() -> void:
+		if OS.has_feature("web"):
+			JavaScriptBridge.eval("if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen().catch(()=>{})}")
+		elif DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		else:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN))
