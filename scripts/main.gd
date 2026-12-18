@@ -286,7 +286,7 @@ func _build_hud() -> void:
 	var fs := Button.new()
 	fs.text = "Full"
 	fs.position = Vector2(16, 90)
-	fs.size = Vector2(80, 40)
+	fs.size = Vector2(120, 64)
 	fs.pressed.connect(func() -> void:
 		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
@@ -979,7 +979,9 @@ func _input(event: InputEvent) -> void:
 		var in_jump_zone: bool = event.position.y > 430.0 \
 				and event.position.x > 940.0
 		var on_pad: bool = in_jump_zone or (event.position.y > 430.0 \
-				and event.position.x < 340.0)
+				and event.position.x < 340.0) \
+				or (event.position.x < 180.0 and event.position.y > 60.0 \
+				and event.position.y < 200.0)
 		for c in touch_centers:
 			if event.position.distance_to(c) <= 90.0:
 				on_pad = true
@@ -1024,7 +1026,8 @@ func _input(event: InputEvent) -> void:
 		pad_cursor_active = false
 	if event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT and not game_over \
-			and not paused:
+			and not paused and not (event.position.x < 180.0 \
+			and event.position.y > 60.0 and event.position.y < 200.0):
 		pad_cursor_active = false
 		var at := _snapped_mouse(event.position)
 		if at.distance_to(player.position) <= p.place_range:
