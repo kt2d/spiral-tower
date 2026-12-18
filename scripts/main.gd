@@ -532,7 +532,13 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.add_to_group("world")
 	body.position = pos
-	var size := Vector2(p.platform_width, 24)
+	var width: float = p.platform_width
+	if is_start:
+		# After loop distance maxes out, the start platform shrinks.
+		var max_loop := int((p.loop_distance_max - p.loop_distance) / p.loop_distance_step)
+		var over := maxi(loop_index - max_loop, 0)
+		width = maxf(p.platform_width - over * 30.0, 120.0)
+	var size := Vector2(width, 24)
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
 	rect.size = size
