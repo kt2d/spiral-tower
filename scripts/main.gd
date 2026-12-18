@@ -287,14 +287,29 @@ func _build_hud() -> void:
 	fs.text = "Full"
 	fs.position = Vector2(16, 90)
 	fs.size = Vector2(120, 64)
-	fs.button_down.connect(func() -> void:
-		if OS.has_feature("web"):
-			JavaScriptBridge.eval("if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen().catch(()=>{})}")
-		elif DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-		else:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN))
+	fs.button_down.connect(_toggle_fullscreen)
 	layer.add_child(fs)
+
+
+func _toggle_fullscreen() -> void:
+	if OS.has_feature("web"):
+		# Older iPadOS Safari only has the webkit-prefixed form.
+		JavaScriptBridge.eval("var el=document.documentElement;if(document.fullscreenElement||document.webkitFullscreenElement){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}else if(el.requestFullscreen){el.requestFullscreen().catch(()=>{})}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}")
+	elif DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func _selector_kind_at(pos: Vector2) -> String:
+	# emulate_mouse_from_touch is off, so Control Buttons never see
+	# touches; the selector (and Full) are hit-tested in _input instead.
+	for kind in selector_buttons:
+		var b: Button = selector_buttons[kind]
+		if Rect2(b.position - Vector2(10, 10),
+				b.size + Vector2(20, 20)).has_point(pos):
+			return kind
+	return ""
 
 
 func _build_ghost() -> void:
@@ -917,44 +932,44 @@ func _input(event: InputEvent) -> void:
 		last_button = event.button_index
 		_update_hud("pad button: %d" % event.button_index)
 		if paused:
-			if event.button_index == 11:
+			if event.button_index == JOY_BUTTON_START:
 				_set_paused(false)
 			return
-		if event.button_index == 11 and not waiting_start \
+		if event.button_index == JOY_BUTTON_START and not waiting_start \
 				and not game_over and not stone_dialog and not transitioning:
 			_set_paused(true)
 			return
 		pad_cursor_active = true
 		if stone_dialog:
 			match event.button_index:
-				12:
+				JOY_BUTTON_DPAD_UP:
 					stone_index = (stone_index + 3) % 4
 					_refresh_stone_dialog()
-				13:
+				JOY_BUTTON_DPAD_DOWN:
 					stone_index = (stone_index + 1) % 4
 					_refresh_stone_dialog()
-				0:
+				JOY_BUTTON_A:
 					_stone_choice(stone_index + 1)
 			return
-		if waiting_start and event.button_index in [0, 3, 11]:
+		if waiting_start and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
 			waiting_start = false
 			overlay_label.visible = false
 			jump_held_prev = true
 			return
-		if game_over and event.button_index in [0, 1,
-				3, 4, 11]:
+		if game_over and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_B,
+				JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_START]:
 			_start_run()
 			return
 		match event.button_index:
-			12:
+			JOY_BUTTON_DPAD_UP:
 				_lengthen_loop()
-			13, 10:
+			JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_BACK:
 				_deck_reset()
-			6:
+			JOY_BUTTON_LEFT_SHOULDER:
 				selected = {"wide": "sturdy", "sturdy": "high", "high": "small", "small": "wide"}[selected]
-			7:
+			JOY_BUTTON_RIGHT_SHOULDER:
 				selected = {"wide": "small", "small": "high", "high": "sturdy", "sturdy": "wide"}[selected]
-			0, 1:
+			JOY_BUTTON_A, JOY_BUTTON_B:
 				if not game_over:
 					var at := Vector2(snappedf(pad_cursor.x, p.grid), snappedf(pad_cursor.y, p.grid))
 					if at.distance_to(player.position) <= p.place_range:
@@ -972,8 +987,22 @@ func _input(event: InputEvent) -> void:
 				touch_jump_zone = not touch_jump_zone_indices.is_empty()
 				_refresh_touch_state()
 			return
+		# Full button area: exclusive, and works while paused too.
+		if event.pressed and event.position.x < 180.0 \
+				and event.position.y > 60.0 and event.position.y < 200.0:
+			touch_consumed[event.index] = true
+			_toggle_fullscreen()
+			return
 		if paused:
 			return
+		# Block selector: tap selects, never places/flicks.
+		if event.pressed:
+			var kind := _selector_kind_at(event.position)
+			if kind != "":
+				selected = kind
+				_update_hud()
+				touch_consumed[event.index] = true
+				return
 		# Whole pad zones are excluded from direct-touch placement, and
 		# the bottom-right zone is Jump itself, not just a dead area:
 		# touching anywhere there presses (and holding holds) Jump,
@@ -1028,7 +1057,8 @@ func _input(event: InputEvent) -> void:
 		pad_cursor_active = false
 	if event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT and not game_over \
-			and not paused and not (event.position.x < 180.0 \
+			and not paused and _selector_kind_at(event.position) == "" \
+			and not (event.position.x < 180.0 \
 			and event.position.y > 60.0 and event.position.y < 200.0):
 		pad_cursor_active = false
 		var at := _snapped_mouse(event.position)
@@ -1099,8 +1129,8 @@ func _physics_process(delta: float) -> void:
 			combo_timer = 0.0
 			combo_body_jumps.clear()
 
-	pad_jump_held = Input.is_joy_button_pressed(0, 3) \
-		or Input.is_joy_button_pressed(0, 4)
+	pad_jump_held = Input.is_joy_button_pressed(0, JOY_BUTTON_X) \
+		or Input.is_joy_button_pressed(0, JOY_BUTTON_Y)
 	var jump_held := touch_jump or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
 			or Input.is_key_pressed(KEY_UP) or pad_jump_held
 	if jump_held and not jump_held_prev:
@@ -1109,25 +1139,24 @@ func _physics_process(delta: float) -> void:
 		jump_buffer -= delta
 	jump_held_prev = jump_held
 
-	if (Input.is_joy_button_pressed(0, 8) \
-			or Input.is_joy_button_pressed(0, 9)) \
+	if (Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.5 \
+			or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.5) \
 			and not trigger_prev and not game_over:
 		var at := Vector2(snappedf(pad_cursor.x, p.grid), snappedf(pad_cursor.y, p.grid))
 		if at.distance_to(player.position) <= p.place_range:
 			_place_block(at)
 		else:
 			sfx_denied.play()
-	trigger_prev = Input.is_joy_button_pressed(0, 8) \
-		or Input.is_joy_button_pressed(0, 9)
+	trigger_prev = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.5 \
+		or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 	var dir := touch_dir
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		dir -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		dir += 1.0
-	var dpad_x := Input.get_joy_axis(0, 6)
-	if dpad_x < -0.5:
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_LEFT):
 		dir -= 1.0
-	elif dpad_x > 0.5:
+	elif Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_RIGHT):
 		dir += 1.0
 	var axis := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	if absf(axis) > 0.2:
