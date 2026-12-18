@@ -15,6 +15,7 @@ var player: CharacterBody2D
 var player_sprite: Sprite2D
 var camera: Camera2D
 var hud: Label
+var selector_buttons := {}
 var ghost: Sprite2D
 
 var deck := {}
@@ -258,6 +259,19 @@ func _build_hud() -> void:
 	hud.add_theme_font_size_override("font_size", 18)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
+	# Block selector: four icons bottom-centre, tap/click to select.
+	var kinds := ["wide", "small", "high", "sturdy"]
+	for i in kinds.size():
+		var kind: String = kinds[i]
+		var b := Button.new()
+		b.text = kind.capitalize()
+		b.position = Vector2(440 + i * 110, 640)
+		b.size = Vector2(100, 56)
+		b.pressed.connect(func() -> void:
+			selected = kind
+			_update_hud())
+		layer.add_child(b)
+		selector_buttons[kind] = b
 
 
 func _build_ghost() -> void:
@@ -771,6 +785,10 @@ func _update_hud(note: String = "") -> void:
 	hud.text += "   D-pad move, Jump, Tap place, Flick select, Reset, E/+Loop" if _is_touch() else "   Move A/D, Jump Space, Click place, R reset deck, E lengthen"
 	if hud_note != "":
 		hud.text += "\n" + hud_note
+	for kind in selector_buttons:
+		var b: Button = selector_buttons[kind]
+		b.text = "%s x%d" % [kind.capitalize(), deck[kind]]
+		b.modulate = Color(1.4, 1.4, 0.6) if kind == selected else Color(1, 1, 1, 0.75)
 
 
 func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
