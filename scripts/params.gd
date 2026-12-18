@@ -51,6 +51,7 @@ var block_defs := {
 var mp_base := 1.0
 var combo_growth := 1.35          # MP gain = mp_base * combo_growth^(combo-1)
 var combo_window := 1.5           # sec after landing to jump again or combo ends
+var same_body_combo_limit := 2    # credited jumps per footing within one combo
 var mp_max := 36.0                # MP cap (3x the E cost); stops runaway farming
 var mp_speed_cost := 12.0         # spend to raise next loop distance
 var mp_speed_step := 90.0

@@ -46,6 +46,7 @@ var was_grounded := false
 var standing_jump_mult := 1.0
 var standing_friction := 1.0
 var standing_body: Object = null
+var combo_body_jumps := {}  # footing instance id -> credited jumps this combo
 var log_file: FileAccess
 var pad_cursor := Vector2(120, -160)
 var pad_cursor_active := false
@@ -471,6 +472,7 @@ func _start_run() -> void:
 	mp = 0.0
 	combo = 0
 	combo_timer = 0.0
+	combo_body_jumps.clear()
 	best_combo = 0
 	jumps = 0
 	landings = 0
@@ -1030,6 +1032,7 @@ func _physics_process(delta: float) -> void:
 			_log("combo_end", {"combo": combo, "reason": "sturdy"})
 			combo = 0
 			combo_timer = 0.0
+			combo_body_jumps.clear()
 	# Combo is for consecutive jumps: pausing on a platform (placing
 	# blocks, thinking) longer than the window ends it. Without this the
 	# exponential gain accumulates across a whole run (852 MP in one
@@ -1040,6 +1043,7 @@ func _physics_process(delta: float) -> void:
 			_log("combo_end", {"combo": combo, "reason": "timeout"})
 			combo = 0
 			combo_timer = 0.0
+			combo_body_jumps.clear()
 
 	pad_jump_held = Input.is_joy_button_pressed(0, 3) \
 		or Input.is_joy_button_pressed(0, 4)
@@ -1098,11 +1102,22 @@ func _physics_process(delta: float) -> void:
 			_log("high_collapsed", {})
 		jump_buffer = 0.0
 		coyote = 0.0
-		combo += 1
+		# At most same_body_combo_limit credited jumps per footing in
+		# one combo. Counting per footing (not just consecutive jumps)
+		# also stops alternating between two footings to farm MP.
+		if combo == 0:
+			combo_body_jumps.clear()
+		var body_id: int = standing_body.get_instance_id() \
+			if standing_body and is_instance_valid(standing_body) else 0
+		var body_jumps: int = combo_body_jumps.get(body_id, 0) + 1
+		combo_body_jumps[body_id] = body_jumps
+		var combo_ok: bool = body_jumps <= p.same_body_combo_limit
+		if combo_ok:
+			combo += 1
 		combo_timer = 0.0
 		best_combo = maxi(best_combo, combo)
 		jumps += 1
-		var gain: float = p.mp_base * pow(p.combo_growth, combo - 1) * (1.5 if low_bonus else 1.0)
+		var gain: float = p.mp_base * pow(p.combo_growth, combo - 1) * (1.5 if low_bonus else 1.0) if combo_ok else 0.0
 		gain = minf(gain, maxf(p.mp_max - mp, 0.0))
 		mp += gain
 		sfx_jump.play()
