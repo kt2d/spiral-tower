@@ -117,7 +117,7 @@ func _ready() -> void:
 	overlay_label.position = Vector2(300, 110)
 	overlay_label.add_theme_font_size_override("font_size", 28)
 	if DisplayServer.is_touchscreen_available():
-		overlay_label.text = "螺旋の塔\n\n移動: 左の十字キー\nジャンプ: 右の Jump ボタン\nブロック配置: 画面をタップ\nブロック変更: 左右フリック\nデッキリセット: Select   次ループ延長: E\nポーズ: Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。\nStart で開始"
+		overlay_label.text = "螺旋の塔\n\n移動: 左の十字キー (A/D)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック (1-4)\nデッキリセット: Select/Reset (R)   次ループ延長: E/+Loop\nポーズ: 右上の || (P)\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。\nJump で開始 (Enter)"
 	else:
 		overlay_label.text = "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / X・Y ボタン\nブロック配置: クリック / 右スティック + A・B\nブロック変更: 1-4 / L・R ボタン\nデッキリセット: R / Select   次ループ延長: E\nポーズ: P・Esc / Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。\nEnter / A ボタンで開始"
 	var ol := CanvasLayer.new()
@@ -326,6 +326,10 @@ func _download_log() -> void:
 		a.download = 'playtest.jsonl';
 		a.click();
 	""" % JSON.stringify(text))
+
+
+func _is_touch() -> bool:
+	return DisplayServer.is_touchscreen_available()
 
 
 func _refresh_touch_state() -> void:
@@ -586,9 +590,9 @@ func _place_block(at: Vector2) -> void:
 	_log("block_placed", {"kind": selected, "x": at.x, "y": at.y,
 		"remaining": deck.duplicate()})
 	if deck.wide + deck.small + deck.high + deck.sturdy == 0:
-		overlay_label.text = "ブロックがなくなりました\nR でデッキリセット（次ループが短くなります）"
+		overlay_label.text = "ブロックがなくなりました\n%s でデッキリセット（次ループが短くなります）" % ("Select/Reset" if _is_touch() else "R")
 		overlay_label.visible = true
-		_update_hud("Deck empty. Press R to reset (next loop gets shorter).")
+		_update_hud("Deck empty. Press %s to reset (next loop gets shorter)." % ("Select/Reset" if _is_touch() else "R"))
 		return
 	_update_hud()
 
@@ -646,7 +650,7 @@ func _refresh_stone_dialog() -> void:
 		"高く %.0fpx (MP12)" % minf(base + 120.0, 560.0),
 		"限界 560px (MP20)",
 	]
-	var text := "魔法石  MP %.1f  次のゴール高さを選択 (上下キー + Enter)\n" % mp
+	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "十字キー上下 + Jump" if _is_touch() else "上下キー + Enter"]
 	for i in 4:
 		text += ("> " if i == stone_index else "  ") + lines[i] + "\n"
 	dialog_label.text = text
@@ -720,7 +724,7 @@ func _complete_loop() -> void:
 		Vector2(0, -next_distance * 0.5 + 40.0), 0.8) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_callback(func() -> void: transitioning = false)
-	_update_hud("Loop %d reached. E: spend MP to lengthen next loop." % loop_index)
+	_update_hud("Loop %d reached. %s: spend MP to lengthen next loop." % [loop_index, "E/+Loop" if _is_touch() else "E"])
 
 
 func _game_over(reason: String) -> void:
@@ -728,7 +732,7 @@ func _game_over(reason: String) -> void:
 		return
 	game_over = true
 	sfx_game_over.play()
-	overlay_label.text = "ゲームオーバー\n高度 %.0f  ループ %d\nEnter で再開" % [total_height - player.position.y, loop_index]
+	overlay_label.text = "ゲームオーバー\n高度 %.0f  ループ %d\n%s で再開" % [total_height - player.position.y, loop_index, "Jump" if _is_touch() else "Enter"]
 	overlay_label.visible = true
 	_log("run_end", {
 		"reason": reason,
@@ -738,8 +742,8 @@ func _game_over(reason: String) -> void:
 		"best_combo": best_combo, "mp": mp,
 		"time_ms": Time.get_ticks_msec() - start_msec,
 	})
-	_update_hud("GAME OVER (%s). Height %.0f, loops %d. Enter: retry." %
-		[reason, total_height - player.position.y, loop_index])
+	_update_hud("GAME OVER (%s). Height %.0f, loops %d. %s: retry." %
+		[reason, total_height - player.position.y, loop_index, "Jump" if _is_touch() else "Enter"])
 
 
 func _update_hud(note: String = "") -> void:
@@ -764,7 +768,7 @@ func _update_hud(note: String = "") -> void:
 		p.tower_rise_max)
 	hud.text += "   Time: %.0fs" % run_time_left
 	hud.text += "   Deadline: %.0fs" % maxf((kill_y - player.position.y) / rise, 0.0)
-	hud.text += "   Move A/D, Jump Space, Click place, R reset deck, E lengthen"
+	hud.text += "   D-pad move, Jump, Tap place, Flick select, Reset, E/+Loop" if _is_touch() else "   Move A/D, Jump Space, Click place, R reset deck, E lengthen"
 	if hud_note != "":
 		hud.text += "\n" + hud_note
 
@@ -781,7 +785,7 @@ func _set_paused(value: bool) -> void:
 	# the screen and no action (place / reset / lengthen / select) is
 	# allowed while paused; otherwise it is free construction time.
 	paused = value
-	overlay_label.text = "ポーズ\nP / Esc で再開"
+	overlay_label.text = "ポーズ\n%s で再開" % ("右上の ||" if _is_touch() else "P / Esc")
 	overlay_label.visible = paused
 	pause_panel.visible = paused
 	if paused:
