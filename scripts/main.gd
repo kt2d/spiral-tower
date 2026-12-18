@@ -265,13 +265,23 @@ func _build_hud() -> void:
 		var kind: String = kinds[i]
 		var b := Button.new()
 		b.text = kind.capitalize()
-		b.position = Vector2(440 + i * 110, 640)
+		b.position = Vector2(440 + i * 110, 560)
 		b.size = Vector2(100, 56)
 		b.pressed.connect(func() -> void:
 			selected = kind
 			_update_hud())
 		layer.add_child(b)
 		selector_buttons[kind] = b
+	var fs := Button.new()
+	fs.text = "Full"
+	fs.position = Vector2(16, 90)
+	fs.size = Vector2(80, 40)
+	fs.pressed.connect(func() -> void:
+		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN))
+	layer.add_child(fs)
 
 
 func _build_ghost() -> void:
@@ -999,11 +1009,6 @@ func _input(event: InputEvent) -> void:
 					_place_block(at)
 				else:
 					sfx_denied.play()
-	if event is InputEventScreenDrag:
-		var at := _snapped_mouse(event.position + Vector2(0, -70))
-		ghost.position = at
-		pad_cursor = at
-		pad_cursor_active = true
 	if event is InputEventMouseMotion and not paused:
 		pad_cursor_active = false
 	if event is InputEventMouseButton and event.pressed \
@@ -1203,7 +1208,7 @@ func _physics_process(delta: float) -> void:
 		if pad_cursor_active else _snapped_mouse()
 	# Always show the cursor; tint red when placement would be refused
 	# (out of range, player clearance, or empty deck) instead of hiding it.
-	ghost.visible = not game_over
+	ghost.visible = not game_over and not _is_touch()
 	var placeable: bool = deck[selected] > 0 and not _placement_blocked(ghost.position) \
 		and ghost.position.distance_to(player.position) <= p.place_range
 	ghost.modulate = Color(1, 1, 1, 0.45) if placeable \
