@@ -41,6 +41,7 @@ var deck_small := 5
 var deck_high := 2
 var deck_sturdy := 1
 var deck_total := 5
+var deck_max := 9
 var shop_costs := {"wide": 2.0, "small": 4.0, "high": 10.0, "sturdy": 15.0}
 
 # --- Blocks: size in px, jump_mult applies when jumping from it ---

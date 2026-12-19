@@ -671,6 +671,14 @@ func _spawn_obstacles() -> void:
 
 
 func _placement_blocked(at: Vector2) -> bool:
+	# Placement area: between start platform right edge / above it and
+	# goal platform left edge / below it.
+	var start_right: float = -380.0 + p.platform_width * 0.5
+	var goal_left: float = 380.0 - p.platform_width * 0.5
+	if at.x < start_right or at.x > goal_left:
+		return true
+	if at.y > current_platform_y or at.y < current_platform_y - next_distance:
+		return true
 	# Keep a clear space around the player so a block can never trap them.
 	var def: Dictionary = p.block_defs[selected]
 	var block_rect := Rect2(at - def.size * 0.5, def.size)
@@ -777,9 +785,9 @@ func _open_stone_dialog() -> void:
 	stone_dialog = true
 	stone_index = 1
 	shop_offers = []
-	var kinds := ["wide", "small", "high", "sturdy"]
+	var kinds := ["wide", "small", "high"]
 	kinds.shuffle()
-	shop_offers = kinds.slice(0, 3)
+	shop_offers = kinds
 	stone_stick_dir = 0
 	sfx_loop.play()
 	_refresh_stone_dialog()
@@ -842,10 +850,10 @@ func _stone_choice(n: int) -> void:
 			dialog_label.text += "\nMP が足りません"
 			return
 		var offer: String = shop_offers[n - 5]
-		var caps := {"wide": p.deck_wide, "small": p.deck_small, "high": p.deck_high, "sturdy": p.deck_sturdy}
-		if deck_build[offer] >= caps[offer]:
+		var total: int = deck_build.wide + deck_build.small + deck_build.high + deck_build.sturdy
+		if total >= p.deck_max:
 			sfx_denied.play()
-			dialog_label.text += "\nそのブロックは最大数です"
+			dialog_label.text += "\nデッキは最大数です"
 			return
 		swap_offer = offer
 		swap_index = 0
@@ -1310,7 +1318,7 @@ func _physics_process(delta: float) -> void:
 			or Input.is_key_pressed(KEY_UP) or pad_jump_held
 	if jump_held and not jump_held_prev:
 		jump_buffer = p.jump_buffer_time
-		if combo >= 1:
+		if combo >= 1 and standing_body and combo_body_jumps.get(standing_body.get_instance_id(), 0) < p.same_body_combo_limit:
 			_combo_fx(combo + 1)
 	else:
 		jump_buffer -= delta
@@ -1380,7 +1388,7 @@ func _physics_process(delta: float) -> void:
 		var gain: float = p.mp_base * pow(p.combo_growth, combo - 1) * (1.5 if low_bonus else 1.0) if combo_ok else 0.0
 		gain = minf(gain, maxf(p.mp_max - mp, 0.0))
 		mp += gain
-		sfx_jump.pitch_scale = 1.0 + minf(combo, 12) * 0.07
+		sfx_jump.pitch_scale = 1.0 + minf(combo, 12) * 0.12
 		sfx_jump.play()
 		pass
 		_log("jump", {"combo": combo, "mp_gain": gain, "mp": mp})
