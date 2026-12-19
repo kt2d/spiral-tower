@@ -62,6 +62,9 @@ var swap_offer := ""
 var free_offer := ""
 var seed_overridden := false
 var carried_rise_loop := 0
+var cumulative_mp := 0.0  # saved MP; carrying the deck over costs 100
+var recovery_pushback_used := false  # deadline pushback once per loop
+var fresh_button: TouchScreenButton
 var free_done := false  # free offer accepted or refused this dialog
 var swap_free := false  # swap in progress is the free offer (no MP charge)
 var confirm_offer := ""  # shop addition awaiting confirmation (below deck max)
@@ -462,7 +465,7 @@ func _set_slider(x: float) -> void:
 
 
 func _touch_button(text: String, center: Vector2, on_down: Callable,
-		on_up: Callable, arrow := Vector2.ZERO, radius := 42.0) -> void:
+		on_up: Callable, arrow := Vector2.ZERO, radius := 42.0) -> TouchScreenButton:
 	# TouchScreenButton handles multi-touch natively; the circle and
 	# label are drawn in code so the pad reads as a pad, not bare text.
 	# Smaller screens get relatively larger pad buttons; iPad landscape
@@ -506,6 +509,7 @@ func _touch_button(text: String, center: Vector2, on_down: Callable,
 	var layer := CanvasLayer.new()
 	layer.add_child(b)
 	add_child(layer)
+	return b
 
 
 func _cycle_selected(step: int) -> void:
@@ -578,6 +582,12 @@ func _build_touch() -> void:
 	_touch_button("デッキ回復", Vector2(520, 670),
 		func() -> void: _deck_reset(),
 		func() -> void: pass)
+	fresh_button = _touch_button("最初から", Vector2(760, 670),
+		func() -> void:
+			if game_over:
+				_fresh_start(),
+		func() -> void: pass)
+	fresh_button.visible = false
 	_touch_button("||", Vector2(1210, 70),
 		func() -> void:
 			if waiting_start:
@@ -604,10 +614,24 @@ func _touch_place() -> void:
 		sfx_denied.play()
 
 
+func _fresh_start() -> void:
+	# No carry-over at all: new random deck, deadline speed and saved
+	# MP reset. The local ranking is a record and stays.
+	deck_build = {}
+	carried_rise_loop = 0
+	cumulative_mp = 0.0
+	_start_run()
+
+
 func _start_run() -> void:
 	for c in get_children():
 		if c.is_in_group("world"):
 			c.queue_free()
+	if not deck_build.is_empty() and cumulative_mp < 100.0:
+		deck_build = {}
+		carried_rise_loop = 0
+	elif not deck_build.is_empty():
+		cumulative_mp -= 100.0
 	if deck_build.is_empty():
 		deck_build = _random_deck()
 		_log("deck_build", deck_build.duplicate())
@@ -638,6 +662,9 @@ func _start_run() -> void:
 	air_peak_fall = 0.0
 	hud_note = ""
 	game_over = false
+	recovery_pushback_used = false
+	if fresh_button:
+		fresh_button.visible = false
 	next_distance = p.loop_distance
 	pending_next_distance = -1.0
 	current_platform_y = 0.0
@@ -844,10 +871,17 @@ func _deck_reset() -> void:
 	# The current goal is already placed; the shorter distance applies
 	# to the next loop, overriding stage progression there.
 	pending_next_distance = p.reset_distance
-	kill_y += minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop), p.tower_rise_max) * 10.0
+	# Push the deadline back by about 10 seconds of rise, once per
+	# loop; repeating recovery must not park the deadline forever.
+	var pushed := false
+	if not recovery_pushback_used:
+		recovery_pushback_used = true
+		pushed = true
+		kill_y += minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop), p.tower_rise_max) * 10.0
 	_log("deck_reset", {"loop": loop_index,
-		"pending_next_distance": pending_next_distance})
-	_update_hud("Deck reset. Next loop is shorter (score sacrificed).")
+		"pending_next_distance": pending_next_distance,
+		"deadline_pushed": pushed})
+	_update_hud("デッキ回復。次ループが短くなります" + ("（デッドライン押し戻し）" if pushed else ""))
 
 
 func _random_deck() -> Dictionary:
@@ -1091,6 +1125,7 @@ func _complete_loop() -> void:
 	pending_next_distance = -1.0
 	# Refill deck each loop from the current build.
 	deck = deck_build.duplicate()
+	recovery_pushback_used = false
 	pad_cursor = Vector2(player.position.x + 120.0, current_platform_y - 160.0)
 	kill_y = _deadline_start_y()
 	_spawn_target()
@@ -1131,20 +1166,26 @@ func _game_over(reason: String) -> void:
 	if game_over:
 		return
 	game_over = true
+	cumulative_mp += mp
 	carried_rise_loop += loop_index
 	sfx_game_over.play()
 	var scores := _save_ranking(total_height - player.position.y)
 	var rank_text := "\nランキング\n"
 	for i in scores.size():
 		rank_text += "%d. %.0f\n" % [i + 1, scores[i]]
-	overlay_label.text = ("タイムクリア" if reason == "time_up" else "ゲームオーバー") + "\n高度 %.0f  ループ %d\n%s で再開 / N で最初から" % [total_height - player.position.y, loop_index, "Jump" if _is_touch() else "Enter"] + rank_text
+	var carry_text := "累計MP %.0f（引き継ぎに100必要）" % cumulative_mp
+	if cumulative_mp >= 100.0:
+		carry_text += " 引き継ぎ可能"
+	overlay_label.text = ("タイムクリア" if reason == "time_up" else ("本当のゲームオーバー" if cumulative_mp < 100.0 else "ゲームオーバー")) + "\n高度 %.0f  ループ %d\n%s\n%s で再開 / %s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"] + rank_text
 	overlay_label.visible = true
+	if fresh_button:
+		fresh_button.visible = true
 	_log("run_end", {
 		"reason": reason,
 		"height": total_height - player.position.y,
 		"loops": loop_index,
 		"jumps": jumps, "landings": landings,
-		"best_combo": best_combo, "mp": mp,
+		"best_combo": best_combo, "mp": mp, "cumulative_mp": cumulative_mp,
 		"time_ms": Time.get_ticks_msec() - start_msec,
 	})
 	_update_hud("GAME OVER (%s). Height %.0f, loops %d. %s: retry." %
@@ -1157,8 +1198,8 @@ func _update_hud(note: String = "") -> void:
 		hud_note_until = Time.get_ticks_msec() + 4000
 	elif Time.get_ticks_msec() > hud_note_until and not game_over:
 		hud_note = ""
-	hud.text = "Height %.0f   Loop %d   MP %.1f/%.0f   Combo %d" % [
-		total_height - player.position.y, loop_index, mp, p.mp_max, combo]
+	hud.text = "Height %.0f   Loop %d   MP %.1f/%.0f   累計MP %.0f   Combo %d" % [
+		total_height - player.position.y, loop_index, mp, p.mp_max, cumulative_mp, combo]
 	if combo > 0 and combo_timer > 0.0:
 		hud.text += " (%.1fs)" % combo_timer
 	hud.text += "\n"
@@ -1173,7 +1214,7 @@ func _update_hud(note: String = "") -> void:
 		p.tower_rise_max)
 	hud.text += "   Time: %.0fs" % run_time_left
 	hud.text += "   Deadline: %.0fs" % maxf((kill_y - player.position.y) / rise, 0.0)
-	hud.text += "   Slider move, Jump, Tap place, Flick select, Reset" if _is_touch() else "   Move A/D, Jump Space, Click place, R reset deck"
+	hud.text += "   Slider move, Jump, Tap place, Flick select" if _is_touch() else "   Move A/D, Jump Space, Click place, R デッキ回復"
 	if hud_note != "":
 		hud.text += "\n" + hud_note
 	for kind in selector_buttons:
@@ -1196,8 +1237,8 @@ func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "螺旋の塔\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ\nデッキ回復: デッキ回復 (R)\nポーズ: 右上の || (P)\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。"
-	return "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上\nポーズ: P・Esc / Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。"
+		return "螺旋の塔\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（累計MP100でデッキ引き継ぎ）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+	return "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select\nゲームオーバー後: Enter で再開（累計MP100でデッキ引き継ぎ）/ N で最初から\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
 
 
 func _set_paused(value: bool) -> void:
@@ -1300,9 +1341,7 @@ func _input(event: InputEvent) -> void:
 			KEY_R: _deck_reset()
 			KEY_N:
 				if game_over:
-					deck_build = {}
-					carried_rise_loop = 0
-					_start_run()
+					_fresh_start()
 			KEY_ENTER, KEY_KP_ENTER:
 				if waiting_start:
 					waiting_start = false
