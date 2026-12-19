@@ -62,6 +62,6 @@ var mp_speed_cost := 12.0         # spend to raise next loop distance
 var mp_speed_step := 90.0
 
 # --- Placement ---
-var grid := 20.0
+var grid := 80.0
 var place_range := 560.0
 var player_clearance := 24.0      # no-placement margin around player          # max distance from player to place

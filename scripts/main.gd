@@ -648,8 +648,7 @@ func _spawn_obstacles() -> void:
 	var placed: Array = []
 	for i in mini(count, cells.size()):
 		var cell: Vector2 = cells[i]
-		placed.append(cell + Vector2(randf_range(-24.0, 24.0),
-			randf_range(-12.0, 12.0)))
+		placed.append(cell)
 	for pos in placed:
 		var body := StaticBody2D.new()
 		body.add_to_group("world")
@@ -683,9 +682,9 @@ func _placement_blocked(at: Vector2) -> bool:
 	var start_right: float = -380.0 + p.platform_width * 0.5
 	# Right limit: a few blocks right of the goal's left edge is the
 	# origin, placement only toward the start side from there.
-	var goal_left: float = 380.0 - p.platform_width * 0.5 + 60.0
+	var goal_left: float = 380.0 - p.platform_width * 0.5
 	var def0: Dictionary = p.block_defs[selected]
-	if at.x - def0.size.x * 0.5 < start_right or at.x + def0.size.x * 0.5 > goal_left:
+	if at.x < start_right + p.grid or at.x > goal_left - p.grid:
 		return true
 	if at.y > current_platform_y or at.y < current_platform_y - next_distance:
 		return true
@@ -1425,6 +1424,9 @@ func _physics_process(delta: float) -> void:
 		p.tower_rise_max)
 	kill_y -= rise * (0.5 if low_bonus else 1.0) * delta
 	camera.position = Vector2(0, current_platform_y - next_distance * 0.5 + 40.0)  # one-screen loop framing
+	# Zoom out as loops progress: character looks smaller, tower taller.
+	var zoom := lerpf(1.25, 0.8, clampf(float(loop_index) / 10.0, 0.0, 1.0))
+	camera.zoom = Vector2(zoom, zoom)
 	if player.position.y > kill_y:
 		_game_over("tower")
 	_update_hud()
