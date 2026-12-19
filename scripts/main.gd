@@ -162,6 +162,13 @@ func _make_texture(size: Vector2, color: Color, border: Color,
 		stripes: bool = false) -> ImageTexture:
 	var img := Image.create(int(size.x), int(size.y), false, Image.FORMAT_RGBA8)
 	img.fill(color)
+	# Slight 3D: lighter top face, darker front, shadow at bottom.
+	for x in int(size.x):
+		for y in int(size.y):
+			if y < 6:
+				img.set_pixel(x, y, color.lightened(0.35))
+			elif y >= int(size.y) - 4:
+				img.set_pixel(x, y, color.darkened(0.45))
 	# Chunky voxel cells.
 	var cell := 14
 	for x in int(size.x):
@@ -1471,6 +1478,20 @@ func _animate_player(delta: float, grounded: bool) -> void:
 
 
 func _draw() -> void:
+	# Tower wall background: flat monotonous bricks, scrolling
+	# horizontally with the player as if wrapping around the tower.
+	var cam := get_viewport().get_camera_2d()
+	var origin := cam.global_position if cam else Vector2.ZERO
+	var scroll := player.position.x * 0.35
+	var bw := 96.0
+	var bh := 48.0
+	for row in range(-1, 17):
+		var y := origin.y - 360.0 + row * bh
+		var offset := (bw * 0.5 if row % 2 == 0 else 0.0) - fmod(scroll, bw)
+		for col in range(-1, 16):
+			var x := origin.x - 640.0 + col * bw + offset
+			var shade := 0.16 + 0.02 * float((row * 7 + col * 3) % 3)
+			draw_rect(Rect2(x, y, bw - 3, bh - 3), Color(shade, shade * 0.95, shade * 1.25))
 	# Placement range around the player (important without a cursor).
 	draw_arc(player.position, p.place_range, 0.0, TAU, 64,
 		Color(1, 1, 1, 0.18), 2.0)
