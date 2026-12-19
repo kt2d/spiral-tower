@@ -56,6 +56,8 @@ var pad_cursor_active := false
 var transitioning := false
 var stone_dialog := false
 var stone_index := 1
+var swap_offer := ""
+var swap_index := 0
 var dialog_label: Label
 var overlay_label: Label
 var pause_panel: ColorRect
@@ -280,8 +282,9 @@ func _build_hud() -> void:
 		b.position = Vector2(440 + i * 110, 560)
 		b.size = Vector2(100, 56)
 		b.pressed.connect(func() -> void:
-			selected = kind
-			_update_hud())
+			if deck.get(kind, 0) > 0:
+				selected = kind
+				_update_hud())
 		layer.add_child(b)
 		selector_buttons[kind] = b
 		var icon := TextureRect.new()
@@ -449,7 +452,10 @@ func _touch_cycle(step: int) -> void:
 	if paused or stone_dialog or game_over:
 		return
 	var order := ["wide", "small", "high", "sturdy"]
-	selected = order[(order.find(selected) + step + 4) % 4]
+	for _i in 4:
+		selected = order[(order.find(selected) + step + 4) % 4]
+		if deck.get(selected, 0) > 0:
+			break
 	_update_hud()
 
 
@@ -462,7 +468,10 @@ func _build_touch() -> void:
 	_touch_button("", Vector2(155, 500),
 		func() -> void:
 			if stone_dialog:
-				stone_index = (stone_index + 6) % 7
+				if swap_offer != "":
+					swap_index = maxi(swap_index - 1, 0)
+				else:
+					stone_index = (stone_index + 6) % 7
 				_refresh_stone_dialog(),
 		func() -> void: pass, Vector2.UP)
 	_touch_button("", Vector2(70, 585),
@@ -482,7 +491,10 @@ func _build_touch() -> void:
 	_touch_button("", Vector2(155, 670),
 		func() -> void:
 			if stone_dialog:
-				stone_index = (stone_index + 1) % 7
+				if swap_offer != "":
+					swap_index = mini(swap_index + 1, 4)
+				else:
+					stone_index = (stone_index + 1) % 7
 				_refresh_stone_dialog(),
 		func() -> void: pass, Vector2.DOWN)
 	_touch_button("Jump", Vector2(1125, 585),
@@ -612,9 +624,14 @@ func _spawn_target() -> void:
 
 
 func _spawn_obstacles() -> void:
-	# Bouldering board: random blocks on a grid between start and goal,
-	# more as loops progress. Thin out if the route becomes impossible:
-	# a simple reachability check over grid cells (jump reach ~180px).
+	# Bouldering board: random blocks between start and goal, more as
+	# loops progress. Positions are jittered inside their grid cell.
+	# No thinning: deck blocks can be placed anywhere within
+	# place_range and may overlap these, so the board alone cannot
+	# make a loop impossible. (The old check treated these blocks as
+	# stepping stones within 260px -- jump height is ~77px -- and
+	# halved the count on most loops, removing the very footholds a
+	# route would need.)
 	var count := mini(2 + loop_index, 10)
 	var cells: Array = []
 	for gx in range(-4, 5):
@@ -623,20 +640,9 @@ func _spawn_obstacles() -> void:
 	cells.shuffle()
 	var placed: Array = []
 	for i in mini(count, cells.size()):
-		placed.append(cells[i])
-	# Reachability: start (-380,0) to goal (380,-next_distance) via
-	# placed blocks as stepping stones within jump reach, or direct.
-	var nodes: Array = [Vector2(-380, current_platform_y)] + placed + [Vector2(380, current_platform_y - next_distance)]
-	var seen := {0: true}
-	var queue := [0]
-	while not queue.is_empty():
-		var cur: int = queue.pop_front()
-		for j in nodes.size():
-			if not seen.has(j) and nodes[cur].distance_to(nodes[j]) <= 260.0:
-				seen[j] = true
-				queue.append(j)
-	if not seen.has(nodes.size() - 1):
-		placed = placed.slice(0, placed.size() / 2)
+		var cell: Vector2 = cells[i]
+		placed.append(cell + Vector2(randf_range(-24.0, 24.0),
+			randf_range(-12.0, 12.0)))
 	for pos in placed:
 		var body := StaticBody2D.new()
 		body.add_to_group("world")
@@ -649,11 +655,18 @@ func _spawn_obstacles() -> void:
 		body.add_child(_make_sprite(Vector2(64, 18), Color(0.45, 0.42, 0.50)))
 		body.set_meta("jump_mult", 1.0)
 		body.set_meta("is_fixed", true)
+		body.set_meta("is_obstacle", true)
+		body.set_meta("obstacle_size", Vector2(64, 18))
 		add_child(body)
+	# Log the board so a playtest log can reconstruct the route.
+	var obstacle_log: Array = []
+	for pos in placed:
+		obstacle_log.append([pos.x, pos.y])
 	_log("loop_start", {
 		"loop": loop_index,
 		"distance": next_distance,
 		"deck": deck.duplicate(),
+		"obstacles": obstacle_log,
 	})
 
 
@@ -662,7 +675,14 @@ func _placement_blocked(at: Vector2) -> bool:
 	var def: Dictionary = p.block_defs[selected]
 	var block_rect := Rect2(at - def.size * 0.5, def.size)
 	var player_rect := Rect2(player.position - Vector2(14, 18), Vector2(28, 36))
-	return block_rect.intersects(player_rect.grow(p.player_clearance))
+	if block_rect.intersects(player_rect.grow(p.player_clearance)):
+		return true
+	for body in get_tree().get_nodes_in_group("world"):
+		if body.get_meta("is_obstacle", false):
+			var osize: Vector2 = body.get_meta("obstacle_size", Vector2(64, 18))
+			if block_rect.intersects(Rect2(body.position - osize * 0.5, osize)):
+				return true
+	return false
 
 
 func _place_block(at: Vector2) -> void:
@@ -768,6 +788,19 @@ func _open_stone_dialog() -> void:
 
 
 func _refresh_stone_dialog() -> void:
+	if swap_offer != "":
+		var names := {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}
+		var text2: String = "入れ替えるブロックを選択 (%s を追加)\n" % names[swap_offer]
+		var opts: Array = []
+		for k in ["wide", "small", "high", "sturdy"]:
+			if deck_build.get(k, 0) > 0:
+				opts.append(k)
+		opts.append("cancel")
+		for i in opts.size():
+			var label: String = "キャンセル" if opts[i] == "cancel" else "%s x%d を外す" % [names[opts[i]], deck_build[opts[i]]]
+			text2 += ("> " if i == swap_index else "  ") + label + "\n"
+		dialog_label.text = text2
+		return
 	var base := _progression_distance(loop_index + 1)
 	var lines := [
 		"低く %.0fpx (MP6) 次ループ コンボ窓1.8倍・MP獲得1.5倍" % base,
@@ -786,6 +819,21 @@ func _refresh_stone_dialog() -> void:
 
 
 func _stone_choice(n: int) -> void:
+	if swap_offer != "":
+		var opts: Array = []
+		for k in ["wide", "small", "high", "sturdy"]:
+			if deck_build.get(k, 0) > 0:
+				opts.append(k)
+		opts.append("cancel")
+		var pick: String = opts[clampi(swap_index, 0, opts.size() - 1)]
+		if pick != "cancel":
+			mp -= p.shop_costs[swap_offer]
+			deck_build[pick] -= 1
+			deck_build[swap_offer] += 1
+			_log("shop_swap", {"discard": pick, "offer": swap_offer, "mp": mp})
+		swap_offer = ""
+		_refresh_stone_dialog()
+		return
 	if n >= 5:
 		# Shop: discard one held block, pay MP, swap in the offer.
 		var offer0: String = shop_offers[n - 5]
@@ -799,10 +847,8 @@ func _stone_choice(n: int) -> void:
 			sfx_denied.play()
 			dialog_label.text += "\nそのブロックは最大数です"
 			return
-		mp -= p.shop_costs[offer]
-		deck_build[offer] += 1
-		var discard := ""
-		_log("shop_swap", {"discard": discard, "offer": offer, "mp": mp})
+		swap_offer = offer
+		swap_index = 0
 		_refresh_stone_dialog()
 		return
 	var costs := {1: 6.0, 2: 0.0, 3: 12.0, 4: 20.0}
@@ -988,10 +1034,16 @@ func _input(event: InputEvent) -> void:
 		if stone_dialog:
 			match event.keycode:
 				KEY_UP, KEY_W:
-					stone_index = (stone_index + 6) % 7
+					if swap_offer != "":
+						swap_index = maxi(swap_index - 1, 0)
+					else:
+						stone_index = (stone_index + 6) % 7
 					_refresh_stone_dialog()
 				KEY_DOWN, KEY_S:
-					stone_index = (stone_index + 1) % 7
+					if swap_offer != "":
+						swap_index = mini(swap_index + 1, 4)
+					else:
+						stone_index = (stone_index + 1) % 7
 					_refresh_stone_dialog()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					_stone_choice(stone_index + 1)
@@ -1001,10 +1053,14 @@ func _input(event: InputEvent) -> void:
 				KEY_4: _stone_choice(4)
 			return
 		match event.keycode:
-			KEY_1: selected = "wide"
-			KEY_2: selected = "small"
-			KEY_3: selected = "high"
-			KEY_4: selected = "sturdy"
+			KEY_1:
+				if deck.wide > 0: selected = "wide"
+			KEY_2:
+				if deck.small > 0: selected = "small"
+			KEY_3:
+				if deck.high > 0: selected = "high"
+			KEY_4:
+				if deck.sturdy > 0: selected = "sturdy"
 			KEY_R: _deck_reset()
 			KEY_ENTER, KEY_KP_ENTER:
 				if waiting_start:
@@ -1028,10 +1084,16 @@ func _input(event: InputEvent) -> void:
 		if stone_dialog:
 			match event.button_index:
 				JOY_BUTTON_DPAD_UP:
-					stone_index = (stone_index + 6) % 7
+					if swap_offer != "":
+						swap_index = maxi(swap_index - 1, 0)
+					else:
+						stone_index = (stone_index + 6) % 7
 					_refresh_stone_dialog()
 				JOY_BUTTON_DPAD_DOWN:
-					stone_index = (stone_index + 1) % 7
+					if swap_offer != "":
+						swap_index = mini(swap_index + 1, 4)
+					else:
+						stone_index = (stone_index + 1) % 7
 					_refresh_stone_dialog()
 				JOY_BUTTON_A:
 					_stone_choice(stone_index + 1)
@@ -1395,7 +1457,9 @@ func _animate_player(delta: float, grounded: bool) -> void:
 	else:
 		player_sprite.texture = char_frames.idle
 		squash = Vector2(1.0, 1.0 + sin(anim_time * 3.0) * 0.03)
-	player_sprite.scale = squash
+	# 0.72 is the character's base scale (smaller against the stage);
+	# squash is relative to it, not a replacement for it.
+	player_sprite.scale = squash * 0.72
 
 
 func _draw() -> void:
