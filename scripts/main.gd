@@ -681,8 +681,11 @@ func _placement_blocked(at: Vector2) -> bool:
 	# Placement area: between start platform right edge / above it and
 	# goal platform left edge / below it.
 	var start_right: float = -380.0 + p.platform_width * 0.5
-	var goal_left: float = 380.0 - p.platform_width * 0.5
-	if at.x < start_right or at.x > goal_left:
+	# Right limit: a few blocks right of the goal's left edge is the
+	# origin, placement only toward the start side from there.
+	var goal_left: float = 380.0 - p.platform_width * 0.5 + 60.0
+	var def0: Dictionary = p.block_defs[selected]
+	if at.x - def0.size.x * 0.5 < start_right or at.x + def0.size.x * 0.5 > goal_left:
 		return true
 	if at.y > current_platform_y or at.y < current_platform_y - next_distance:
 		return true
@@ -1483,15 +1486,15 @@ func _draw() -> void:
 	var cam := get_viewport().get_camera_2d()
 	var origin := cam.global_position if cam else Vector2.ZERO
 	var scroll := player.position.x * 0.35
-	var bw := 96.0
-	var bh := 48.0
+	var bw := 128.0
+	var bh := 64.0
 	for row in range(-1, 17):
 		var y := origin.y - 360.0 + row * bh
 		var offset := (bw * 0.5 if row % 2 == 0 else 0.0) - fmod(scroll, bw)
 		for col in range(-1, 16):
 			var x := origin.x - 640.0 + col * bw + offset
-			var shade := 0.16 + 0.02 * float((row * 7 + col * 3) % 3)
-			draw_rect(Rect2(x, y, bw - 3, bh - 3), Color(shade, shade * 0.95, shade * 1.25))
+			var shade := 0.20 + 0.015 * float((row * 7 + col * 3) % 3)
+			draw_rect(Rect2(x, y, bw - 4, bh - 4), Color(shade, shade * 0.92, shade * 1.3))
 	# Placement range around the player (important without a cursor).
 	draw_arc(player.position, p.place_range, 0.0, TAU, 64,
 		Color(1, 1, 1, 0.18), 2.0)
