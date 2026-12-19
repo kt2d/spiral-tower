@@ -6,13 +6,13 @@ extends RefCounted
 # exposed rather than buried in logic.
 
 # --- Player action ---
-var move_speed := 260.0
+var move_speed := 190.0
 var accel := 2400.0
 var decel := 2600.0
 var air_control := 0.75
-var gravity := 1500.0
+var gravity := 1150.0
 var fall_gravity_mult := 1.45
-var jump_velocity := -560.0
+var jump_velocity := -420.0
 var jump_cut_mult := 0.45
 var coyote_time := 0.10
 var jump_buffer_time := 0.18
@@ -40,7 +40,7 @@ var deck_wide := 3
 var deck_small := 5
 var deck_high := 2
 var deck_sturdy := 1
-var deck_total := 4
+var deck_total := 5
 var shop_costs := {"wide": 2.0, "small": 4.0, "high": 10.0, "sturdy": 15.0}
 
 # --- Blocks: size in px, jump_mult applies when jumping from it ---

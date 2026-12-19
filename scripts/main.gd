@@ -240,7 +240,7 @@ func _build_player() -> void:
 	player.position = Vector2(0, -40)
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	rect.size = Vector2(28, 36)
+	rect.size = Vector2(20, 26)
 	shape.shape = rect
 	player.add_child(shape)
 	char_frames = {
@@ -253,6 +253,7 @@ func _build_player() -> void:
 	player_sprite = Sprite2D.new()
 	player_sprite.texture = char_frames.idle
 	player_sprite.position = Vector2(0, -4)
+	player_sprite.scale = Vector2(0.72, 0.72)
 	player.add_child(player_sprite)
 	add_child(player)
 	camera = Camera2D.new()
@@ -607,6 +608,48 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 
 func _spawn_target() -> void:
 	target_platform = _spawn_platform(Vector2(380.0, current_platform_y - next_distance), false)
+	_spawn_obstacles()
+
+
+func _spawn_obstacles() -> void:
+	# Bouldering board: random blocks on a grid between start and goal,
+	# more as loops progress. Thin out if the route becomes impossible:
+	# a simple reachability check over grid cells (jump reach ~180px).
+	var count := mini(2 + loop_index, 10)
+	var cells: Array = []
+	for gx in range(-4, 5):
+		for gy in range(1, 6):
+			cells.append(Vector2(gx * 90.0, current_platform_y - gy * next_distance / 6.0))
+	cells.shuffle()
+	var placed: Array = []
+	for i in mini(count, cells.size()):
+		placed.append(cells[i])
+	# Reachability: start (-380,0) to goal (380,-next_distance) via
+	# placed blocks as stepping stones within jump reach, or direct.
+	var nodes: Array = [Vector2(-380, current_platform_y)] + placed + [Vector2(380, current_platform_y - next_distance)]
+	var seen := {0: true}
+	var queue := [0]
+	while not queue.is_empty():
+		var cur: int = queue.pop_front()
+		for j in nodes.size():
+			if not seen.has(j) and nodes[cur].distance_to(nodes[j]) <= 260.0:
+				seen[j] = true
+				queue.append(j)
+	if not seen.has(nodes.size() - 1):
+		placed = placed.slice(0, placed.size() / 2)
+	for pos in placed:
+		var body := StaticBody2D.new()
+		body.add_to_group("world")
+		body.position = pos
+		var shape := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = Vector2(64, 18)
+		shape.shape = rect
+		body.add_child(shape)
+		body.add_child(_make_sprite(Vector2(64, 18), Color(0.45, 0.42, 0.50)))
+		body.set_meta("jump_mult", 1.0)
+		body.set_meta("is_fixed", true)
+		add_child(body)
 	_log("loop_start", {
 		"loop": loop_index,
 		"distance": next_distance,
@@ -648,7 +691,7 @@ func _place_block(at: Vector2) -> void:
 	deck[selected] -= 1
 	blocks_used += 1
 	if deck[selected] == 0:
-		overlay_label.text = "%s がなくなりました" % selected.capitalize()
+		overlay_label.text = "%s がなくなりました" % {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[selected]
 		overlay_label.visible = true
 		var tw := create_tween()
 		tw.tween_interval(1.6)
@@ -810,11 +853,6 @@ func _complete_loop() -> void:
 	next_distance = pending_next_distance if pending_next_distance >= 0.0 \
 		else _progression_distance(loop_index)
 	pending_next_distance = -1.0
-	# Leftover blocks convert to MP: efficient construction is rewarded.
-	var leftover: int = deck.wide + deck.small + deck.high + deck.sturdy
-	if leftover > 0:
-		mp = minf(mp + leftover * 1.0, p.mp_max)
-		_log("leftover_bonus", {"blocks": leftover, "mp": mp})
 	# Refill deck each loop from the current build.
 	deck = deck_build.duplicate()
 	pad_cursor = Vector2(player.position.x + 120.0, current_platform_y - 160.0)
@@ -863,7 +901,7 @@ func _update_hud(note: String = "") -> void:
 		hud.text += " (%.1fs)" % combo_timer
 	hud.text += "\n"
 	hud.text += "Deck [1]Slip %d  [2]Narrow %d  [3]Hop %d  [4]Keystone %d   Selected: %s\n" % [
-		deck.wide, deck.small, deck.high, deck.sturdy, selected]
+		deck.wide, deck.small, deck.high, deck.sturdy, {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[selected]]
 	hud.text += "Goal: %.0f px" % next_distance
 	if pending_next_distance >= 0.0:
 		hud.text += "   Next loop: %.0f px" % pending_next_distance
