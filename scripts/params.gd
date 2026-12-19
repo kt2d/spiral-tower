@@ -34,14 +34,14 @@ var platform_width := 300.0
 var run_time_limit := 180.0       # sec; height within the limit is the score
 
 # --- Deck (roguelike build; per-kind caps, random initial draw) ---
-# Caps sum to 11, so a random composition needs a smaller total:
-# deck_total slots are drawn from the capped pool. Provisional value.
+# Initial deck: deck_total slots drawn from the Wide/Small/High capped
+# pool (Sturdy is shop-only). Caps are the shop addition limits.
 var deck_wide := 3
 var deck_small := 5
 var deck_high := 2
 var deck_sturdy := 1
-var deck_total := 8
-var shop_mp_cost := 4.0
+var deck_total := 4
+var shop_costs := {"wide": 2.0, "small": 4.0, "high": 10.0, "sturdy": 15.0}
 
 # --- Blocks: size in px, jump_mult applies when jumping from it ---
 var block_defs := {

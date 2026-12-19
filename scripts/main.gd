@@ -275,7 +275,7 @@ func _build_hud() -> void:
 	for i in kinds.size():
 		var kind: String = kinds[i]
 		var b := Button.new()
-		b.text = kind.capitalize()
+		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
 		b.position = Vector2(440 + i * 110, 560)
 		b.size = Vector2(100, 56)
 		b.pressed.connect(func() -> void:
@@ -283,6 +283,12 @@ func _build_hud() -> void:
 			_update_hud())
 		layer.add_child(b)
 		selector_buttons[kind] = b
+		var icon := TextureRect.new()
+		icon.texture = _make_texture(Vector2(56, 20), p.block_defs[kind].color, p.block_defs[kind].color.darkened(0.45), kind == "wide")
+		icon.position = Vector2(440 + i * 110 + 22, 560 + 34)
+		icon.size = Vector2(56, 20)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(icon)
 	var fs := Button.new()
 	fs.text = "Full"
 	fs.position = Vector2(16, 90)
@@ -681,9 +687,9 @@ func _deck_reset() -> void:
 
 
 func _random_deck() -> Dictionary:
-	# Draw deck_total slots from the capped pool (caps sum to 11, so
-	# drawing all of them would always give the same fixed deck).
-	var caps := {"wide": p.deck_wide, "small": p.deck_small, "high": p.deck_high, "sturdy": p.deck_sturdy}
+	# Draw deck_total slots from the Wide/Small/High capped pool;
+	# Sturdy is not in the initial pool (shop only).
+	var caps := {"wide": p.deck_wide, "small": p.deck_small, "high": p.deck_high}
 	var pool: Array = []
 	for k in caps:
 		for i in caps[k]:
@@ -729,19 +735,18 @@ func _refresh_stone_dialog() -> void:
 	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "十字キー上下 + Jump" if _is_touch() else "上下キー + Enter"]
 	for i in 4:
 		text += ("> " if i == stone_index else "  ") + lines[i] + "\n"
-	text += "ショップ: 手持ち1つと交換 (MP%.0f)\n" % p.shop_mp_cost
+	text += "ショップ: 追加\n"
 	for i in shop_offers.size():
-		var discard := _shop_discard(shop_offers[i])
-		text += ("> " if 4 + i == stone_index else "  ") + "交換 -> " \
-			+ shop_offers[i].capitalize() \
-			+ (" (%s -1)" % discard.capitalize() if discard != "" else "") + "\n"
+		text += ("> " if 4 + i == stone_index else "  ") + "追加 -> " \
+			+ {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[shop_offers[i]] + " (MP%.0f)\n" % p.shop_costs[shop_offers[i]]
 	dialog_label.text = text
 
 
 func _stone_choice(n: int) -> void:
 	if n >= 5:
 		# Shop: discard one held block, pay MP, swap in the offer.
-		if mp < p.shop_mp_cost:
+		var offer0: String = shop_offers[n - 5]
+		if mp < p.shop_costs[offer0]:
 			sfx_denied.play()
 			dialog_label.text += "\nMP が足りません"
 			return
@@ -751,13 +756,9 @@ func _stone_choice(n: int) -> void:
 			sfx_denied.play()
 			dialog_label.text += "\nそのブロックは最大数です"
 			return
-		var discard := _shop_discard(offer)
-		if discard == "":
-			sfx_denied.play()
-			return
-		mp -= p.shop_mp_cost
-		deck_build[discard] -= 1
+		mp -= p.shop_costs[offer]
 		deck_build[offer] += 1
+		var discard := ""
 		_log("shop_swap", {"discard": discard, "offer": offer, "mp": mp})
 		_refresh_stone_dialog()
 		return
@@ -861,7 +862,7 @@ func _update_hud(note: String = "") -> void:
 	if combo > 0 and combo_timer > 0.0:
 		hud.text += " (%.1fs)" % combo_timer
 	hud.text += "\n"
-	hud.text += "Deck [1]Wide %d  [2]Small %d  [3]High %d  [4]Sturdy %d   Selected: %s\n" % [
+	hud.text += "Deck [1]Slip %d  [2]Narrow %d  [3]Hop %d  [4]Keystone %d   Selected: %s\n" % [
 		deck.wide, deck.small, deck.high, deck.sturdy, selected]
 	hud.text += "Goal: %.0f px" % next_distance
 	if pending_next_distance >= 0.0:
@@ -877,7 +878,7 @@ func _update_hud(note: String = "") -> void:
 		hud.text += "\n" + hud_note
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
-		b.text = "%s x%d" % [kind.capitalize(), deck[kind]]
+		b.text = "%s x%d" % [{"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind], deck[kind]]
 		b.modulate = Color(1.4, 1.4, 0.6) if kind == selected else Color(1, 1, 1, 0.75)
 
 
