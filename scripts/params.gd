@@ -42,7 +42,9 @@ var deck_high := 2
 var deck_sturdy := 1
 var deck_total := 5
 var deck_max := 9
-var shop_costs := {"wide": 2.0, "small": 4.0, "high": 10.0, "sturdy": 15.0}
+var shop_costs := {"wide": 4.0, "small": 8.0, "high": 20.0, "sturdy": 30.0}  # purchase price (2x the old swap price)
+var shop_reroll_cost := 5.0  # MP to reroll the free shop offer
+var deadline_jump_power_scale := 15.0  # deadline start rises this many px per unit of deck jump power
 
 # --- Blocks: size in px, jump_mult applies when jumping from it ---
 var block_defs := {
@@ -55,7 +57,7 @@ var block_defs := {
 # --- MP / combo ---
 var mp_base := 1.0
 var combo_growth := 1.35          # MP gain = mp_base * combo_growth^(combo-1)
-var combo_window := 1.5           # sec after landing to jump again or combo ends
+var combo_window := 1.0           # sec after landing to jump again or combo ends
 var same_body_combo_limit := 2    # credited jumps per footing within one combo
 var mp_max := 36.0                # MP cap (3x the E cost); stops runaway farming
 var mp_speed_cost := 12.0         # spend to raise next loop distance
@@ -63,5 +65,6 @@ var mp_speed_step := 90.0
 
 # --- Placement ---
 var grid := 80.0
+var board_seed := 12345  # common seed for obstacle layout; override with -- --board-seed=N (desktop) or ?seed=N (Web)
 var place_range := 560.0
 var player_clearance := 24.0      # no-placement margin around player          # max distance from player to place

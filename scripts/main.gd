@@ -16,6 +16,8 @@ var player_sprite: Sprite2D
 var camera: Camera2D
 var hud: Label
 var selector_buttons := {}
+var selector_counts := {}
+var slider_knob: Polygon2D
 var ghost: Sprite2D
 
 var deck := {}
@@ -57,6 +59,12 @@ var transitioning := false
 var stone_dialog := false
 var stone_index := 1
 var swap_offer := ""
+var free_offer := ""
+var seed_overridden := false
+var carried_rise_loop := 0
+var free_done := false  # free offer accepted or refused this dialog
+var swap_free := false  # swap in progress is the free offer (no MP charge)
+var confirm_offer := ""  # shop addition awaiting confirmation (below deck max)
 var swap_index := 0
 var dialog_label: Label
 var overlay_label: Label
@@ -73,6 +81,8 @@ var trigger_prev_r := false
 var touch_dir := 0.0
 var touch_jump := false
 var touch_left := false
+var slider_index := -1
+var slider_origin := 155.0
 var touch_right := false
 var touch_jump_x := false
 var touch_jump_y := false
@@ -107,6 +117,7 @@ func _ready() -> void:
 		theme.default_font_size = 20
 		get_tree().root.theme = theme
 	randomize()
+	_apply_seed_override()
 	_open_log()
 	_build_background()
 	_build_player()
@@ -142,11 +153,27 @@ func _ready() -> void:
 	_build_ghost()
 	_build_sfx()
 	_start_run()
-	_log("session_start", {})
+	_log("session_start", {"board_seed": p.board_seed})
 
 
 func _open_log() -> void:
 	log_file = FileAccess.open("user://playtest.jsonl", FileAccess.WRITE)
+
+
+func _apply_seed_override() -> void:
+	# Obstacle layout seed, passable from outside for debug replay:
+	# desktop "-- --board-seed=123" (or --seed=123), Web "?seed=123".
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		for prefix in ["--board-seed=", "--seed="]:
+			if arg.begins_with(prefix):
+				p.board_seed = int(arg.trim_prefix(prefix))
+				seed_overridden = true
+				return
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("new URLSearchParams(location.search).get('seed')")
+		if q != null and str(q) != "":
+			p.board_seed = int(str(q))
+			seed_overridden = true
 
 
 func _log(event: String, data: Dictionary) -> void:
@@ -280,26 +307,41 @@ func _build_hud() -> void:
 	hud.add_theme_font_size_override("font_size", 18)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
-	# Block selector: four icons bottom-centre, tap/click to select.
-	var kinds := ["wide", "small", "high", "sturdy"]
+	# Block selector: three icons bottom-centre, tap/click to select.
+	var kinds := ["wide", "small", "high"]
 	for i in kinds.size():
 		var kind: String = kinds[i]
 		var b := Button.new()
 		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
-		b.position = Vector2(440 + i * 110, 560)
+		b.position = Vector2(495 + i * 110, 560)
 		b.size = Vector2(100, 56)
 		b.pressed.connect(func() -> void:
 			if deck.get(kind, 0) > 0:
 				selected = kind
 				_update_hud())
+		b.add_theme_font_size_override("font_size", 19)
 		layer.add_child(b)
 		selector_buttons[kind] = b
 		var icon := TextureRect.new()
 		icon.texture = _make_texture(Vector2(56, 20), p.block_defs[kind].color, p.block_defs[kind].color.darkened(0.45), kind == "wide")
-		icon.position = Vector2(440 + i * 110 + 22, 560 + 34)
+		icon.position = Vector2(495 + i * 110 + 22, 560 + 34)
 		icon.size = Vector2(56, 20)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(icon)
+		# Remaining count as its own large, outlined label: testers
+		# could not read it at button-text size. No bold face in the
+		# subset font, so size + outline carries the emphasis.
+		var count := Label.new()
+		count.text = "x0"
+		count.position = Vector2(495 + i * 110 + 52, 556)
+		count.size = Vector2(48, 40)
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		count.add_theme_font_size_override("font_size", 34)
+		count.add_theme_constant_override("outline_size", 8)
+		count.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(count)
+		selector_counts[kind] = count
 	var fs := Button.new()
 	fs.text = "Full"
 	fs.position = Vector2(16, 90)
@@ -402,10 +444,21 @@ func _is_touch() -> bool:
 
 
 func _refresh_touch_state() -> void:
-	# Track each side/button separately so releasing one of two held
-	# buttons does not cancel the other (multi-touch).
-	touch_dir = (1.0 if touch_right else 0.0) - (1.0 if touch_left else 0.0)
+	# touch_dir belongs to the analog slider alone; other buttons
+	# refreshing jump state must not overwrite it.
 	touch_jump = touch_jump_x or touch_jump_y or touch_jump_zone
+
+
+func _set_slider(x: float) -> void:
+	# Linear one-axis value from finger position, small dead zone at
+	# the centre so stopping does not need pixel precision.
+	var raw := clampf((x - slider_origin) / 110.0, -1.0, 1.0)
+	if absf(raw) < 0.08:
+		touch_dir = 0.0
+	else:
+		touch_dir = clampf((raw - signf(raw) * 0.08) / 0.92, -1.0, 1.0)
+	if slider_knob:
+		slider_knob.position.x = slider_origin + touch_dir * 110.0
 
 
 func _touch_button(text: String, center: Vector2, on_down: Callable,
@@ -455,55 +508,58 @@ func _touch_button(text: String, center: Vector2, on_down: Callable,
 	add_child(layer)
 
 
+func _cycle_selected(step: int) -> void:
+	# Keystone is abolished; cycling (flick, L/R, triggers) only ever
+	# lands on a kind still in stock. If the current selection was
+	# used up it stays until the player cycles, per the earlier rule.
+	var order := ["wide", "small", "high"]
+	var idx := order.find(selected)
+	for _i in order.size():
+		idx = (idx + step + order.size()) % order.size()
+		if deck.get(order[idx], 0) > 0:
+			selected = order[idx]
+			break
+	_update_hud()
+
+
 func _touch_cycle(step: int) -> void:
 	if paused or stone_dialog or game_over:
 		return
-	var order := ["wide", "small", "high", "sturdy"]
-	for _i in 4:
-		selected = order[(order.find(selected) + step + 4) % 4]
-		if deck.get(selected, 0) > 0:
-			break
-	_update_hud()
+	_cycle_selected(step)
 
 
 func _build_touch() -> void:
 	if not DisplayServer.is_touchscreen_available():
 		return
-	# Standard pad layout, mirroring the controller mapping:
-	# d-pad left, A/B/X/Y diamond right (Y top, X left, B right,
-	# A bottom), L/R shoulders, Select/Start/+Loop bottom centre.
-	_touch_button("", Vector2(155, 500),
-		func() -> void:
-			if stone_dialog:
-				if swap_offer != "":
-					swap_index = maxi(swap_index - 1, 0)
-				else:
-					stone_index = (stone_index + 6) % 7
-				_refresh_stone_dialog(),
-		func() -> void: pass, Vector2.UP)
-	_touch_button("", Vector2(70, 585),
-		func() -> void:
-			touch_left = true
-			_refresh_touch_state(),
-		func() -> void:
-			touch_left = false
-			_refresh_touch_state(), Vector2.LEFT)
-	_touch_button("", Vector2(240, 585),
-		func() -> void:
-			touch_right = true
-			_refresh_touch_state(),
-		func() -> void:
-			touch_right = false
-			_refresh_touch_state(), Vector2.RIGHT)
-	_touch_button("", Vector2(155, 670),
-		func() -> void:
-			if stone_dialog:
-				if swap_offer != "":
-					swap_index = mini(swap_index + 1, 4)
-				else:
-					stone_index = (stone_index + 1) % 7
-				_refresh_stone_dialog(),
-		func() -> void: pass, Vector2.DOWN)
+	# Left side is a one-axis analog slider (no up/down): slide the
+	# finger left/right without lifting to change direction linearly.
+	# The stone dialog is direct-tap, so no dialog d-pad is needed.
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var track := Polygon2D.new()
+	track.polygon = PackedVector2Array([Vector2(45, 572), Vector2(265, 572), Vector2(265, 598), Vector2(45, 598)])
+	track.color = Color(0.08, 0.08, 0.14, 0.55)
+	layer.add_child(track)
+	for dir_sign in [-1.0, 1.0]:
+		var tri := Polygon2D.new()
+		var cx: float = slider_origin + dir_sign * 92.0
+		tri.polygon = PackedVector2Array([Vector2(cx + dir_sign * 16, 585), Vector2(cx - dir_sign * 10, 572), Vector2(cx - dir_sign * 10, 598)])
+		tri.color = Color(1, 1, 1, 0.7)
+		layer.add_child(tri)
+	var centre := Polygon2D.new()
+	centre.polygon = PackedVector2Array([Vector2(153, 566), Vector2(157, 566), Vector2(157, 604), Vector2(153, 604)])
+	centre.color = Color(1, 1, 1, 0.5)
+	layer.add_child(centre)
+	slider_knob = Polygon2D.new()
+	var pts := PackedVector2Array()
+	for i in 24:
+		var a := TAU * float(i) / 24.0
+		pts.append(Vector2(cos(a), sin(a)) * 34.0)
+	slider_knob.polygon = pts
+	slider_knob.color = Color(0.35, 0.4, 0.65, 0.8)
+	slider_knob.position = Vector2(slider_origin, 585)
+	layer.add_child(slider_knob)
+	touch_centers.append(Vector2(slider_origin, 585))
 	_touch_button("Jump", Vector2(1125, 585),
 		func() -> void:
 			if waiting_start:
@@ -519,7 +575,7 @@ func _build_touch() -> void:
 		func() -> void:
 			touch_jump_y = false
 			_refresh_touch_state(), Vector2.ZERO, 72.0)
-	_touch_button("Select\nReset", Vector2(520, 670),
+	_touch_button("デッキ回復", Vector2(520, 670),
 		func() -> void: _deck_reset(),
 		func() -> void: pass)
 	_touch_button("||", Vector2(1210, 70),
@@ -541,7 +597,7 @@ func _touch_place() -> void:
 	# to the player; direct screen touch remains the precise route.
 	var base := pad_cursor if pad_cursor_active \
 			else player.position + Vector2(120, -160)
-	var at := Vector2(snappedf(base.x, p.grid), snappedf(base.y, p.grid))
+	var at := base  # player placement is free, no grid restriction
 	if at.distance_to(player.position) <= p.place_range:
 		_place_block(at)
 	else:
@@ -565,6 +621,8 @@ func _start_run() -> void:
 	landings = 0
 	blocks_used = 0
 	loop_index = 0
+	if not seed_overridden:
+		p.board_seed = randi()
 	total_height = 0.0
 	run_time_left = p.run_time_limit
 	transitioning = false
@@ -587,13 +645,16 @@ func _start_run() -> void:
 	player.position = Vector2(current_platform_x, -40)
 	pad_cursor = player.position + Vector2(120, -160)
 	player.velocity = Vector2.ZERO
-	kill_y = 260.0
+	kill_y = _deadline_start_y()
 	start_msec = Time.get_ticks_msec()
+	var zoom := _target_zoom()
+	camera.zoom = Vector2(zoom, zoom)
 	_spawn_platform(Vector2(current_platform_x, 0.0), true)
 	_spawn_target()
 	loop_start_y = current_platform_y
 	loop_start_msec = Time.get_ticks_msec()
-	_log("run_start", {"distance": next_distance})
+	_log("run_start", {"distance": next_distance, "board_seed": p.board_seed,
+		"deck_build": deck_build.duplicate(), "kill_y": kill_y})
 	_update_hud()
 
 
@@ -625,6 +686,16 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	return body
 
 
+func _target_zoom() -> float:
+	# Camera distance follows the start-goal distance, not the loop
+	# count: short loops keep the character large, long loops pull
+	# back so the tower reads taller. A Low/Limit stone choice moves
+	# the zoom with the distance it actually sets.
+	var t := clampf((next_distance - p.loop_distance) \
+			/ (p.loop_distance_max - p.loop_distance), 0.0, 1.0)
+	return lerpf(1.25, 0.8, t)
+
+
 func _spawn_target() -> void:
 	target_platform = _spawn_platform(Vector2(380.0, current_platform_y - next_distance), false)
 	_spawn_obstacles()
@@ -632,19 +703,30 @@ func _spawn_target() -> void:
 
 func _spawn_obstacles() -> void:
 	# Bouldering board: random blocks between start and goal, more as
-	# loops progress. Positions are jittered inside their grid cell.
-	# No thinning: deck blocks can be placed anywhere within
-	# place_range and may overlap these, so the board alone cannot
-	# make a loop impossible. (The old check treated these blocks as
-	# stepping stones within 260px -- jump height is ~77px -- and
-	# halved the count on most loops, removing the very footholds a
-	# route would need.)
+	# loops progress. One block per 80px grid cell, fixed at the cell
+	# centre (no jitter), so random blocks never stick together.
+	# Columns run from one cell inside the start platform's right
+	# edge to one cell inside the goal platform's left edge, so no
+	# block ever sits directly above the start or below the goal.
+	# Rows run from the start platform's height up to the goal's.
 	var count := mini(2 + loop_index, 10)
+	var start_right: float = -380.0 + p.platform_width * 0.5
+	var goal_left: float = 380.0 - p.platform_width * 0.5
 	var cells: Array = []
-	for gx in range(-4, 5):
-		for gy in range(1, 6):
-			cells.append(Vector2(gx * 90.0, current_platform_y - gy * next_distance / 6.0))
-	cells.shuffle()
+	var cx: float = start_right + p.grid * 1.5
+	while cx <= goal_left - p.grid * 0.5:
+		var cy: float = current_platform_y - p.grid * 0.5
+		while cy >= current_platform_y - next_distance + p.grid * 0.5:
+			cells.append(Vector2(cx, cy))
+			cy -= p.grid
+		cx += p.grid
+	var rng := RandomNumberGenerator.new()
+	rng.seed = p.board_seed + loop_index
+	for i in range(cells.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = cells[i]
+		cells[i] = cells[j]
+		cells[j] = tmp
 	var placed: Array = []
 	for i in mini(count, cells.size()):
 		var cell: Vector2 = cells[i]
@@ -670,6 +752,7 @@ func _spawn_obstacles() -> void:
 		obstacle_log.append([pos.x, pos.y])
 	_log("loop_start", {
 		"loop": loop_index,
+		"board_seed": p.board_seed,
 		"distance": next_distance,
 		"deck": deck.duplicate(),
 		"obstacles": obstacle_log,
@@ -684,7 +767,7 @@ func _placement_blocked(at: Vector2) -> bool:
 	# origin, placement only toward the start side from there.
 	var goal_left: float = 380.0 - p.platform_width * 0.5
 	var def0: Dictionary = p.block_defs[selected]
-	if at.x < start_right + p.grid or at.x > goal_left - p.grid:
+	if at.x < start_right or at.x > goal_left:
 		return true
 	if at.y > current_platform_y or at.y < current_platform_y - next_distance:
 		return true
@@ -739,9 +822,9 @@ func _place_block(at: Vector2) -> void:
 	_log("block_placed", {"kind": selected, "x": at.x, "y": at.y,
 		"remaining": deck.duplicate()})
 	if deck.wide + deck.small + deck.high + deck.sturdy == 0:
-		overlay_label.text = "ブロックがなくなりました\n%s でデッキリセット（次ループが短くなります）" % ("Select/Reset" if _is_touch() else "R")
+		overlay_label.text = "ブロックがなくなりました\n%s でデッキ回復（次ループが短くなります）" % ("デッキ回復" if _is_touch() else "R")
 		overlay_label.visible = true
-		_update_hud("Deck empty. Press %s to reset (next loop gets shorter)." % ("Select/Reset" if _is_touch() else "R"))
+		_update_hud("Deck empty. Press %s to reset (next loop gets shorter)." % ("デッキ回復" if _is_touch() else "R"))
 		return
 	_update_hud()
 
@@ -761,23 +844,20 @@ func _deck_reset() -> void:
 	# The current goal is already placed; the shorter distance applies
 	# to the next loop, overriding stage progression there.
 	pending_next_distance = p.reset_distance
+	kill_y += minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop), p.tower_rise_max) * 10.0
 	_log("deck_reset", {"loop": loop_index,
 		"pending_next_distance": pending_next_distance})
 	_update_hud("Deck reset. Next loop is shorter (score sacrificed).")
 
 
 func _random_deck() -> Dictionary:
-	# Draw deck_total slots from the Wide/Small/High capped pool;
-	# Sturdy is not in the initial pool (shop only).
-	var caps := {"wide": p.deck_wide, "small": p.deck_small, "high": p.deck_high}
-	var pool: Array = []
-	for k in caps:
-		for i in caps[k]:
-			pool.append(k)
-	pool.shuffle()
+	# Per-kind caps are abolished (only the deck_max total remains), so
+	# each of the deck_total initial slots is drawn freely from the
+	# three kinds. Sturdy/Keystone is abolished and never appears.
+	var kinds := ["wide", "small", "high"]
 	var build := {"wide": 0, "small": 0, "high": 0, "sturdy": 0}
-	for i in mini(p.deck_total, pool.size()):
-		build[pool[i]] += 1
+	for i in p.deck_total:
+		build[kinds[randi() % kinds.size()]] += 1
 	return build
 
 
@@ -790,6 +870,26 @@ func _shop_discard(offer: String) -> String:
 	return ""
 
 
+func _deadline_start_y() -> float:
+	# Deadline start is drawn up by the deck's jump power: a Hop-heavy
+	# deck leaves less thinking time at stage start. Applies to the
+	# first loop too (deck_build carries over game over).
+	var jump_power := 0.0
+	for k in deck_build:
+		jump_power += deck_build[k] * p.block_defs[k].jump_mult
+	return current_platform_y + 300.0 - jump_power * p.deadline_jump_power_scale
+
+
+func _deck_total() -> int:
+	return deck_build.wide + deck_build.small + deck_build.high + deck_build.sturdy
+
+
+func _stone_entry_count() -> int:
+	# 4 height choices + (free accept / refuse / reroll while the free
+	# offer is unresolved) + 3 purchase offers.
+	return 4 + (0 if free_done else 3) + shop_offers.size()
+
+
 func _open_stone_dialog() -> void:
 	stone_dialog = true
 	stone_index = 1
@@ -797,6 +897,11 @@ func _open_stone_dialog() -> void:
 	var kinds := ["wide", "small", "high"]
 	kinds.shuffle()
 	shop_offers = kinds
+	free_offer = kinds[randi() % kinds.size()]
+	free_done = false
+	swap_free = false
+	confirm_offer = ""
+	swap_offer = ""
 	stone_stick_dir = 0
 	sfx_loop.play()
 	_refresh_stone_dialog()
@@ -805,9 +910,16 @@ func _open_stone_dialog() -> void:
 
 
 func _refresh_stone_dialog() -> void:
+	if confirm_offer != "":
+		var names0 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+		var text0: String = "追加の確認 (%s を追加 MP%.0f)\n" % [names0[confirm_offer], p.shop_costs[confirm_offer]]
+		text0 += ("> " if swap_index == 0 else "  ") + "追加する\n"
+		text0 += ("> " if swap_index == 1 else "  ") + "キャンセル\n"
+		dialog_label.text = text0
+		return
 	if swap_offer != "":
 		var names := {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}
-		var text2: String = "入れ替えるブロックを選択 (%s を追加)\n" % names[swap_offer]
+		var text2: String = "入れ替えるブロックを選択 (%s を%s)\n" % [names[swap_offer], "無料で追加" if swap_free else "追加"]
 		var opts: Array = []
 		for k in ["wide", "small", "high", "sturdy"]:
 			if deck_build.get(k, 0) > 0:
@@ -825,17 +937,34 @@ func _refresh_stone_dialog() -> void:
 		"高く %.0fpx (MP12)" % minf(base + 120.0, 560.0),
 		"限界 560px (MP20)",
 	]
-	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "十字キー上下 + Jump" if _is_touch() else "上下キー + Enter"]
+	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "項目をタップ" if _is_touch() else "上下キー + Enter"]
 	for i in 4:
 		text += ("> " if i == stone_index else "  ") + lines[i] + "\n"
-	text += "ショップ: 追加\n"
+	var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+	text += "ショップ (デッキ %d/%d):\n" % [_deck_total(), p.deck_max]
+	var idx := 4
+	if not free_done:
+		text += ("> " if idx == stone_index else "  ") + "無料で受け取る -> %s%s\n" % [names3[free_offer], " (上限のため交換)" if _deck_total() >= p.deck_max else ""]
+		idx += 1
+		text += ("> " if idx == stone_index else "  ") + "無料を拒否する\n"
+		idx += 1
+		text += ("> " if idx == stone_index else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
+		idx += 1
 	for i in shop_offers.size():
-		text += ("> " if 4 + i == stone_index else "  ") + "追加 -> " \
-			+ {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[shop_offers[i]] + " (MP%.0f)\n" % p.shop_costs[shop_offers[i]]
+		text += ("> " if idx + i == stone_index else "  ") + "購入 -> " \
+			+ names3[shop_offers[i]] + " (MP%.0f)\n" % p.shop_costs[shop_offers[i]]
 	dialog_label.text = text
 
 
 func _stone_choice(n: int) -> void:
+	if confirm_offer != "":
+		if swap_index == 0:
+			mp -= p.shop_costs[confirm_offer]
+			deck_build[confirm_offer] += 1
+			_log("shop_add", {"offer": confirm_offer, "mp": mp})
+		confirm_offer = ""
+		_refresh_stone_dialog()
+		return
 	if swap_offer != "":
 		var opts: Array = []
 		for k in ["wide", "small", "high", "sturdy"]:
@@ -844,27 +973,71 @@ func _stone_choice(n: int) -> void:
 		opts.append("cancel")
 		var pick: String = opts[clampi(swap_index, 0, opts.size() - 1)]
 		if pick != "cancel":
-			mp -= p.shop_costs[swap_offer]
+			if not swap_free:
+				mp -= p.shop_costs[swap_offer]
 			deck_build[pick] -= 1
 			deck_build[swap_offer] += 1
-			_log("shop_swap", {"discard": pick, "offer": swap_offer, "mp": mp})
+			_log("shop_swap", {"discard": pick, "offer": swap_offer,
+				"free": swap_free, "mp": mp})
+			if swap_free:
+				free_done = true
 		swap_offer = ""
+		swap_free = false
+		stone_index = mini(stone_index, _stone_entry_count() - 1)
 		_refresh_stone_dialog()
 		return
 	if n >= 5:
-		# Shop: discard one held block, pay MP, swap in the offer.
-		var offer0: String = shop_offers[n - 5]
-		if mp < p.shop_costs[offer0]:
+		var entry := n - 5  # 0-based shop entry
+		if not free_done and entry < 3:
+			if entry == 0:
+				# Free offer: unconditional below the deck max; at the
+				# max it becomes a swap, still with no MP charge.
+				if _deck_total() < p.deck_max:
+					deck_build[free_offer] += 1
+					free_done = true
+					_log("shop_free", {"offer": free_offer, "mp": mp})
+					stone_index = mini(stone_index, _stone_entry_count() - 1)
+				else:
+					swap_offer = free_offer
+					swap_free = true
+					swap_index = 0
+				_refresh_stone_dialog()
+				return
+			if entry == 1:
+				free_done = true
+				_log("shop_free_refuse", {"offer": free_offer, "mp": mp})
+				stone_index = mini(stone_index, _stone_entry_count() - 1)
+				_refresh_stone_dialog()
+				return
+			# Reroll the free offer for MP; always a different kind so
+			# the reroll visibly does something.
+			if mp < p.shop_reroll_cost:
+				sfx_denied.play()
+				dialog_label.text += "\nMP が足りません"
+				return
+			mp -= p.shop_reroll_cost
+			var others := ["wide", "small", "high"]
+			others.erase(free_offer)
+			free_offer = others[randi() % others.size()]
+			_log("shop_reroll", {"offer": free_offer, "mp": mp})
+			_refresh_stone_dialog()
+			return
+		# Purchase: pay MP; below the deck max just an addition
+		# confirmation, at the max a swap.
+		var offer: String = shop_offers[entry - (0 if free_done else 3)]
+		if mp < p.shop_costs[offer]:
 			sfx_denied.play()
 			dialog_label.text += "\nMP が足りません"
 			return
-		var offer: String = shop_offers[n - 5]
-		var total: int = deck_build.wide + deck_build.small + deck_build.high + deck_build.sturdy
-		if total >= p.deck_max:
-			sfx_denied.play()
-			dialog_label.text += "\nデッキは最大数です"
+		if _deck_total() < p.deck_max:
+			# Below the deck max there is nothing to swap out: just an
+			# addition confirmation (with cancel), no swap dialog.
+			confirm_offer = offer
+			swap_index = 0
+			_refresh_stone_dialog()
 			return
 		swap_offer = offer
+		swap_free = false
 		swap_index = 0
 		_refresh_stone_dialog()
 		return
@@ -919,26 +1092,52 @@ func _complete_loop() -> void:
 	# Refill deck each loop from the current build.
 	deck = deck_build.duplicate()
 	pad_cursor = Vector2(player.position.x + 120.0, current_platform_y - 160.0)
-	kill_y = current_platform_y + 300.0
+	kill_y = _deadline_start_y()
 	_spawn_target()
 	loop_start_msec = Time.get_ticks_msec()
 	# Camera pan: start from the pre-shift view, tween to new framing.
 	transitioning = true
 	camera.position = Vector2(0, -next_distance * 0.5 + 40.0) - delta
 	var tween := create_tween()
+	tween.set_parallel(true)
 	tween.tween_property(camera, "position",
 		Vector2(0, -next_distance * 0.5 + 40.0), 0.8) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	var zoom := _target_zoom()
+	tween.tween_property(camera, "zoom", Vector2(zoom, zoom), 0.8) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tween.set_parallel(false)
 	tween.tween_callback(func() -> void: transitioning = false)
 	_update_hud("Loop %d reached." % loop_index)
+
+
+func _save_ranking(height: float) -> Array:
+	var scores: Array = []
+	if FileAccess.file_exists("user://ranking.json"):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string("user://ranking.json"))
+		if parsed is Array:
+			scores = parsed
+	scores.append(height)
+	scores.sort()
+	scores.reverse()
+	scores = scores.slice(0, 10)
+	var f := FileAccess.open("user://ranking.json", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(scores))
+	return scores
 
 
 func _game_over(reason: String) -> void:
 	if game_over:
 		return
 	game_over = true
+	carried_rise_loop += loop_index
 	sfx_game_over.play()
-	overlay_label.text = "ゲームオーバー\n高度 %.0f  ループ %d\n%s で再開" % [total_height - player.position.y, loop_index, "Jump" if _is_touch() else "Enter"]
+	var scores := _save_ranking(total_height - player.position.y)
+	var rank_text := "\nランキング\n"
+	for i in scores.size():
+		rank_text += "%d. %.0f\n" % [i + 1, scores[i]]
+	overlay_label.text = ("タイムクリア" if reason == "time_up" else "ゲームオーバー") + "\n高度 %.0f  ループ %d\n%s で再開 / N で最初から" % [total_height - player.position.y, loop_index, "Jump" if _is_touch() else "Enter"] + rank_text
 	overlay_label.visible = true
 	_log("run_end", {
 		"reason": reason,
@@ -963,37 +1162,42 @@ func _update_hud(note: String = "") -> void:
 	if combo > 0 and combo_timer > 0.0:
 		hud.text += " (%.1fs)" % combo_timer
 	hud.text += "\n"
-	hud.text += "Deck [1]Slip %d  [2]Narrow %d  [3]Hop %d  [4]Keystone %d   Selected: %s\n" % [
-		deck.wide, deck.small, deck.high, deck.sturdy, {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[selected]]
+	hud.text += "Deck [1]Slip %d  [2]Narrow %d  [3]Hop %d   Selected: %s\n" % [
+		deck.wide, deck.small, deck.high, {"wide": "Slip", "small": "Narrow", "high": "Hop"}.get(selected, selected)]
 	hud.text += "Goal: %.0f px" % next_distance
 	if pending_next_distance >= 0.0:
 		hud.text += "   Next loop: %.0f px" % pending_next_distance
 	# Seconds until the rising deadline reaches the player's height,
 	# so the pressure is legible even while the line is off-screen.
-	var rise: float = minf(p.tower_rise_speed + p.tower_rise_step * loop_index,
+	var rise: float = minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop),
 		p.tower_rise_max)
 	hud.text += "   Time: %.0fs" % run_time_left
 	hud.text += "   Deadline: %.0fs" % maxf((kill_y - player.position.y) / rise, 0.0)
-	hud.text += "   D-pad move, Jump, Tap place, Flick select, Reset" if _is_touch() else "   Move A/D, Jump Space, Click place, R reset deck"
+	hud.text += "   Slider move, Jump, Tap place, Flick select, Reset" if _is_touch() else "   Move A/D, Jump Space, Click place, R reset deck"
 	if hud_note != "":
 		hud.text += "\n" + hud_note
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
-		b.text = "%s x%d" % [{"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind], deck[kind]]
+		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.modulate = Color(1.4, 1.4, 0.6) if kind == selected else Color(1, 1, 1, 0.75)
+		var count: Label = selector_counts.get(kind)
+		if count:
+			count.text = "x%d" % deck[kind]
+			count.modulate = Color(1, 0.45, 0.45) if deck[kind] <= 0 else Color(1, 1, 1)
 
 
 func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 	var m := get_global_mouse_position()
 	if screen_pos != Vector2.INF:
 		m = get_canvas_transform().affine_inverse() * screen_pos
-	return Vector2(snappedf(m.x, p.grid), snappedf(m.y, p.grid))
+	return m
 
 
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "螺旋の塔\n\n移動: 左の十字キー (A/D)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック (1-4)\nデッキリセット: Select/Reset (R)\nポーズ: 右上の || (P)\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。"
-	return "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-4 / L・R ボタン\nデッキリセット: R / Y・十字キー上\nポーズ: P・Esc / Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。"
+		return "螺旋の塔\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ\nデッキ回復: デッキ回復 (R)\nポーズ: 右上の || (P)\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。"
+	return "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上\nポーズ: P・Esc / Start\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。"
 
 
 func _set_paused(value: bool) -> void:
@@ -1022,7 +1226,10 @@ func _input(event: InputEvent) -> void:
 		elif event.axis_value < -0.6:
 			ddir = -1
 		if ddir != 0 and ddir != stone_stick_dir:
-			stone_index = (stone_index + ddir + 7) % 7
+			if swap_offer != "" or confirm_offer != "":
+				swap_index = clampi(swap_index + ddir, 0, 1 if confirm_offer != "" else 4)
+			else:
+				stone_index = (stone_index + ddir + _stone_entry_count()) % _stone_entry_count()
 			_refresh_stone_dialog()
 		stone_stick_dir = ddir
 		return
@@ -1034,7 +1241,10 @@ func _input(event: InputEvent) -> void:
 		elif event.axis_value < -0.6:
 			dir = -1
 		if dir != 0 and dir != stone_stick_dir:
-			stone_index = (stone_index + dir + 7) % 7
+			if swap_offer != "" or confirm_offer != "":
+				swap_index = clampi(swap_index + dir, 0, 1 if confirm_offer != "" else 4)
+			else:
+				stone_index = (stone_index + dir + _stone_entry_count()) % _stone_entry_count()
 			_refresh_stone_dialog()
 		stone_stick_dir = dir
 		return
@@ -1049,18 +1259,27 @@ func _input(event: InputEvent) -> void:
 		if paused:
 			return
 		if stone_dialog:
+			if event.keycode == KEY_ESCAPE:
+				if swap_offer != "" or confirm_offer != "":
+					swap_offer = ""
+					swap_free = false
+					confirm_offer = ""
+					_refresh_stone_dialog()
+				else:
+					_stone_choice(2)
+				return
 			match event.keycode:
 				KEY_UP, KEY_W:
-					if swap_offer != "":
+					if swap_offer != "" or confirm_offer != "":
 						swap_index = maxi(swap_index - 1, 0)
 					else:
-						stone_index = (stone_index + 6) % 7
+						stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
 					_refresh_stone_dialog()
 				KEY_DOWN, KEY_S:
-					if swap_offer != "":
-						swap_index = mini(swap_index + 1, 4)
+					if swap_offer != "" or confirm_offer != "":
+						swap_index = mini(swap_index + 1, 1 if confirm_offer != "" else 4)
 					else:
-						stone_index = (stone_index + 1) % 7
+						stone_index = (stone_index + 1) % _stone_entry_count()
 					_refresh_stone_dialog()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					_stone_choice(stone_index + 1)
@@ -1079,6 +1298,11 @@ func _input(event: InputEvent) -> void:
 			KEY_4:
 				if deck.sturdy > 0: selected = "sturdy"
 			KEY_R: _deck_reset()
+			KEY_N:
+				if game_over:
+					deck_build = {}
+					carried_rise_loop = 0
+					_start_run()
 			KEY_ENTER, KEY_KP_ENTER:
 				if waiting_start:
 					waiting_start = false
@@ -1087,6 +1311,9 @@ func _input(event: InputEvent) -> void:
 					_start_run()
 		_update_hud()
 	if event is InputEventJoypadButton and event.pressed:
+		if event.button_index == JOY_BUTTON_BACK:
+			_toggle_fullscreen()
+			return
 		last_button = event.button_index
 		_update_hud("pad button: %d" % event.button_index)
 		if paused:
@@ -1101,21 +1328,26 @@ func _input(event: InputEvent) -> void:
 		if stone_dialog:
 			match event.button_index:
 				JOY_BUTTON_DPAD_UP:
-					if swap_offer != "":
+					if swap_offer != "" or confirm_offer != "":
 						swap_index = maxi(swap_index - 1, 0)
 					else:
-						stone_index = (stone_index + 6) % 7
+						stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
 					_refresh_stone_dialog()
 				JOY_BUTTON_DPAD_DOWN:
-					if swap_offer != "":
-						swap_index = mini(swap_index + 1, 4)
+					if swap_offer != "" or confirm_offer != "":
+						swap_index = mini(swap_index + 1, 1 if confirm_offer != "" else 4)
 					else:
-						stone_index = (stone_index + 1) % 7
+						stone_index = (stone_index + 1) % _stone_entry_count()
 					_refresh_stone_dialog()
 				JOY_BUTTON_A:
 					_stone_choice(stone_index + 1)
 				JOY_BUTTON_B:
-					_stone_choice(2)
+					if swap_offer != "" or confirm_offer != "":
+						swap_offer = ""
+						confirm_offer = ""
+						_refresh_stone_dialog()
+					else:
+						_stone_choice(2)
 			return
 		if waiting_start and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
 			waiting_start = false
@@ -1130,12 +1362,12 @@ func _input(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_UP, JOY_BUTTON_Y:
 				_deck_reset()
 			JOY_BUTTON_LEFT_SHOULDER:
-				selected = {"wide": "sturdy", "sturdy": "high", "high": "small", "small": "wide"}[selected]
+				_cycle_selected(-1)
 			JOY_BUTTON_RIGHT_SHOULDER:
-				selected = {"wide": "small", "small": "high", "high": "sturdy", "sturdy": "wide"}[selected]
+				_cycle_selected(1)
 			JOY_BUTTON_X:
 				if not game_over:
-					var at := Vector2(snappedf(pad_cursor.x, p.grid), snappedf(pad_cursor.y, p.grid))
+					var at := pad_cursor  # player placement is free, no grid restriction
 					if at.distance_to(player.position) <= p.place_range:
 						_place_block(at)
 					else:
@@ -1144,6 +1376,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		# A finger that went down on the pad is consumed whole: sliding
 		# off the pad and releasing must not turn into a flick/placement.
+		if not event.pressed and event.index == slider_index:
+			slider_index = -1
+			_set_slider(slider_origin)
 		if not event.pressed and touch_consumed.has(event.index):
 			touch_consumed.erase(event.index)
 			if touch_jump_zone_indices.has(event.index):
@@ -1159,12 +1394,43 @@ func _input(event: InputEvent) -> void:
 			return
 		if paused:
 			return
+		if event.pressed and stone_dialog:
+			# Direct tap on a dialog line selects it. Text layout:
+			# line 0 header, then options; the main dialog has an
+			# extra shop header line before the shop entries, and
+			# confirm/swap sub-dialogs list their own options.
+			if event.position.x >= 320.0 and event.position.x <= 1140.0:
+				var line_h := dialog_label.get_line_height()
+				var text_line := int((event.position.y - 180.0) / line_h)
+				if confirm_offer != "":
+					if text_line >= 1 and text_line <= 2:
+						swap_index = text_line - 1
+						_stone_choice(0)
+				elif swap_offer != "":
+					var opt_count := 1  # cancel
+					for k in ["wide", "small", "high", "sturdy"]:
+						if deck_build.get(k, 0) > 0:
+							opt_count += 1
+					if text_line >= 1 and text_line <= opt_count:
+						swap_index = text_line - 1
+						_stone_choice(0)
+				elif text_line >= 1 and text_line <= 4:
+					stone_index = text_line - 1
+					_stone_choice(stone_index + 1)
+				elif text_line >= 6:
+					var entry := 4 + (text_line - 6)
+					if entry < _stone_entry_count():
+						stone_index = entry
+						_stone_choice(stone_index + 1)
+			touch_consumed[event.index] = true
+			return
 		# Block selector: tap selects, never places/flicks.
 		if event.pressed:
 			var kind := _selector_kind_at(event.position)
 			if kind != "":
-				selected = kind
-				_update_hud()
+				if deck.get(kind, 0) > 0:
+					selected = kind
+					_update_hud()
 				touch_consumed[event.index] = true
 				return
 		# Whole pad zones are excluded from direct-touch placement, and
@@ -1181,6 +1447,14 @@ func _input(event: InputEvent) -> void:
 			if event.position.distance_to(c) <= 90.0:
 				on_pad = true
 				break
+		if event.pressed and event.position.y > 430.0 and event.position.x < 340.0:
+			# One-axis analog slider: finger position relative to the
+			# slider centre gives a linear left/right value; sliding
+			# without lifting changes direction.
+			slider_index = event.index
+			_set_slider(event.position.x)
+			touch_consumed[event.index] = true
+			return
 		if event.pressed and on_pad:
 			touch_consumed[event.index] = true
 			if in_jump_zone:
@@ -1217,11 +1491,14 @@ func _input(event: InputEvent) -> void:
 					_place_block(at)
 				else:
 					sfx_denied.play()
+	if event is InputEventScreenDrag and event.index == slider_index:
+		_set_slider(event.position.x)
 	if event is InputEventMouseMotion and not paused:
 		pad_cursor_active = false
 	if event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT and not game_over \
-			and not paused and _selector_kind_at(event.position) == "" \
+			and not paused and not stone_dialog and not waiting_start \
+			and _selector_kind_at(event.position) == "" \
 			and not (event.position.x < 180.0 \
 			and event.position.y > 60.0 and event.position.y < 200.0):
 		pad_cursor_active = false
@@ -1336,11 +1613,9 @@ func _physics_process(delta: float) -> void:
 	var lt := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.5
 	var rt := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 	if lt and not trigger_prev:
-		selected = {"wide": "sturdy", "sturdy": "high", "high": "small", "small": "wide"}[selected]
-		_update_hud()
+		_cycle_selected(-1)
 	if rt and not trigger_prev_r:
-		selected = {"wide": "small", "small": "high", "high": "sturdy", "sturdy": "wide"}[selected]
-		_update_hud()
+		_cycle_selected(1)
 	trigger_prev = lt
 	trigger_prev_r = rt
 	var dir := touch_dir
@@ -1420,12 +1695,11 @@ func _physics_process(delta: float) -> void:
 		run_time_left = 0.0
 		_game_over("time_up")
 		return
-	var rise: float = minf(p.tower_rise_speed + p.tower_rise_step * loop_index,
+	var rise: float = minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop),
 		p.tower_rise_max)
 	kill_y -= rise * (0.5 if low_bonus else 1.0) * delta
 	camera.position = Vector2(0, current_platform_y - next_distance * 0.5 + 40.0)  # one-screen loop framing
-	# Zoom out as loops progress: character looks smaller, tower taller.
-	var zoom := lerpf(1.25, 0.8, clampf(float(loop_index) / 10.0, 0.0, 1.0))
+	var zoom := _target_zoom()
 	camera.zoom = Vector2(zoom, zoom)
 	if player.position.y > kill_y:
 		_game_over("tower")
@@ -1448,8 +1722,7 @@ func _physics_process(delta: float) -> void:
 		pad_cursor.y = clampf(pad_cursor.y, current_platform_y - 640.0, current_platform_y + 120.0)
 	# Keep the pad preview after the stick is released; RB places where
 	# the ghost is. Mouse motion hands the preview back to the mouse.
-	ghost.position = Vector2(snappedf(pad_cursor.x, p.grid), snappedf(pad_cursor.y, p.grid)) \
-		if pad_cursor_active else _snapped_mouse()
+	ghost.position = pad_cursor if pad_cursor_active else _snapped_mouse()
 	# Always show the cursor; tint red when placement would be refused
 	# (out of range, player clearance, or empty deck) instead of hiding it.
 	ghost.visible = not game_over and not _is_touch()
