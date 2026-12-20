@@ -57,6 +57,7 @@ var pad_cursor := Vector2(120, -160)
 var pad_cursor_active := false
 var transitioning := false
 var stone_dialog := false
+var shop_phase := true
 var stone_index := 1
 var swap_offer := ""
 var free_offer := ""
@@ -1003,12 +1004,15 @@ func _deck_total() -> int:
 func _stone_entry_count() -> int:
 	# 4 height choices + (free accept / refuse / reroll while the free
 	# offer is unresolved) + 3 purchase offers.
-	return 4 + (0 if free_done else 3) + shop_offers.size()
+	if shop_phase:
+		return (0 if free_done else 3) + shop_offers.size() + 1
+	return 4
 
 
 func _open_stone_dialog() -> void:
 	stone_dialog = true
-	stone_index = 1
+	shop_phase = true
+	stone_index = 0
 	shop_offers = []
 	var kinds := ["wide", "small", "high"]
 	kinds.shuffle()
@@ -1046,6 +1050,22 @@ func _refresh_stone_dialog() -> void:
 			text2 += ("> " if i == swap_index else "  ") + label + "\n"
 		dialog_label.text = text2
 		return
+	if shop_phase:
+		var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+		var text := "ショップ  MP %.1f  (デッキ %d/%d)\n" % [mp, _deck_total(), p.deck_max]
+		var idx := 0
+		if not free_done:
+			text += ("> " if idx == stone_index else "  ") + "無料で受け取る -> %s%s\n" % [names3[free_offer], " (上限のため交換)" if _deck_total() >= p.deck_max else ""]
+			idx += 1
+			text += ("> " if idx == stone_index else "  ") + "無料を拒否する\n"
+			idx += 1
+			text += ("> " if idx == stone_index else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
+			idx += 1
+		for i in shop_offers.size():
+			text += ("> " if idx + i == stone_index else "  ") + "購入 -> " + names3[shop_offers[i]] + " (MP%.0f)\n" % p.shop_costs[shop_offers[i]]
+		text += ("> " if idx + shop_offers.size() == stone_index else "  ") + "閉じる\n"
+		dialog_label.text = text
+		return
 	var base := _progression_distance(loop_index + 1)
 	var lines := [
 		"低く %.0fpx (MP6) 次ループ コンボ窓1.8倍・MP獲得1.5倍" % base,
@@ -1056,19 +1076,6 @@ func _refresh_stone_dialog() -> void:
 	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "項目をタップ" if _is_touch() else "上下キー + Enter"]
 	for i in 4:
 		text += ("> " if i == stone_index else "  ") + lines[i] + "\n"
-	var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
-	text += "ショップ (デッキ %d/%d):\n" % [_deck_total(), p.deck_max]
-	var idx := 4
-	if not free_done:
-		text += ("> " if idx == stone_index else "  ") + "無料で受け取る -> %s%s\n" % [names3[free_offer], " (上限のため交換)" if _deck_total() >= p.deck_max else ""]
-		idx += 1
-		text += ("> " if idx == stone_index else "  ") + "無料を拒否する\n"
-		idx += 1
-		text += ("> " if idx == stone_index else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
-		idx += 1
-	for i in shop_offers.size():
-		text += ("> " if idx + i == stone_index else "  ") + "購入 -> " \
-			+ names3[shop_offers[i]] + " (MP%.0f)\n" % p.shop_costs[shop_offers[i]]
 	dialog_label.text = text
 
 
@@ -1102,8 +1109,13 @@ func _stone_choice(n: int) -> void:
 		stone_index = mini(stone_index, _stone_entry_count() - 1)
 		_refresh_stone_dialog()
 		return
-	if n >= 5:
-		var entry := n - 5  # 0-based shop entry
+	if shop_phase:
+		if n == _stone_entry_count():
+			shop_phase = false
+			stone_index = 1
+			_refresh_stone_dialog()
+			return
+		var entry := n - 1  # 0-based shop entry
 		if not free_done and entry < 3:
 			if entry == 0:
 				# Free offer: unconditional below the deck max; at the
