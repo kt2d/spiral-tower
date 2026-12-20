@@ -68,3 +68,8 @@ var grid := 80.0
 var board_seed := 12345  # common seed for obstacle layout; override with -- --board-seed=N (desktop) or ?seed=N (Web)
 var place_range := 560.0
 var player_clearance := 24.0      # no-placement margin around player          # max distance from player to place
+
+# --- BGM: 2-operator FM synthesized in code at startup (no audio assets,
+# so the same source works for Web and native builds) ---
+var bgm_tempo := 112.0    # BPM; the loop is 8 bars of 4/4
+var bgm_volume_db := -12.0

@@ -105,6 +105,8 @@ var sfx_place: AudioStreamPlayer
 var sfx_denied: AudioStreamPlayer
 var sfx_loop: AudioStreamPlayer
 var sfx_game_over: AudioStreamPlayer
+var bgm: AudioStreamPlayer
+var bgm_on := true
 var air_peak_fall := 0.0
 var ignore_next_landing := false  # spawn settling is not a landing  # fastest fall this airborne stretch, for landing sound
 
@@ -425,6 +427,86 @@ func _build_sfx() -> void:
 	sfx_game_over = AudioStreamPlayer.new()
 	sfx_game_over.stream = _make_tone(330.0, 80.0, 0.5, 0.5, 0.1)
 	add_child(sfx_game_over)
+	# BGM is FM-synthesized into a looping stream here, same trick as the
+	# tones above: no audio asset, no JS, one source for Web and native.
+	# Playback starts on the first input (browser autoplay rules), M toggles.
+	bgm = AudioStreamPlayer.new()
+	bgm.stream = _make_fm_bgm()
+	bgm.volume_db = p.bgm_volume_db
+	add_child(bgm)
+
+
+func _add_fm_note(buf: PackedFloat32Array, rate: int, start: float,
+		midi: int, seconds: float, ratio: float, index0: float,
+		tau: float, amp: float, attack: float = 0.005) -> void:
+	# One 2-operator FM note added into the loop buffer (tails wrap around
+	# the loop end so the seam stays clean). The modulation index decays
+	# faster than the amplitude, which is what makes it read as FM rather
+	# than a plain sine.
+	var freq := 440.0 * pow(2.0, (midi - 69) / 12.0)
+	var frames := buf.size()
+	var first := int(start * rate)
+	var count := int(seconds * rate)
+	for i in count:
+		var t := float(i) / rate
+		var env := minf(t / attack, 1.0) * exp(-t / tau)
+		var index := index0 * exp(-t / (tau * 0.6)) + 0.15
+		var sample := sin(TAU * freq * t \
+				+ index * sin(TAU * freq * ratio * t)) * env * amp
+		var at := (first + i) % frames
+		buf[at] += sample
+
+
+func _make_fm_bgm() -> AudioStreamWAV:
+	# 8 bars, Am Am F G / Am Am Dm E. Bass + arpeggio + soft pad, all FM.
+	var rate := 22050
+	var beat: float = 60.0 / p.bgm_tempo
+	var frames := int(rate * beat * 32.0)
+	var buf := PackedFloat32Array()
+	buf.resize(frames)
+	# Per bar: [bass midi, arpeggio chord tones]
+	var bars := [
+		[45, [57, 60, 64, 69]], [45, [57, 60, 64, 69]],
+		[41, [53, 57, 60, 65]], [43, [55, 59, 62, 67]],
+		[45, [57, 60, 64, 69]], [45, [57, 60, 64, 69]],
+		[38, [50, 53, 57, 62]], [40, [52, 56, 59, 64]],
+	]
+	var arp_pattern := [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 2, 1]
+	var bass_pattern := [0, -1, 0, 7, 0, -1, 12, 7]
+	for bar in 8:
+		var bar_start: float = bar * 4.0 * beat
+		var bass: int = bars[bar][0]
+		var tones: Array = bars[bar][1]
+		# Pad: root an octave up, slow attack, low index.
+		_add_fm_note(buf, rate, bar_start, bass + 12, beat * 4.0,
+				1.0, 0.8, beat * 4.0, 0.10, beat * 0.8)
+		for step in 8:
+			var offset: int = bass_pattern[step]
+			if offset >= 0:
+				_add_fm_note(buf, rate, bar_start + step * beat * 0.5,
+						bass + offset, beat * 0.55, 1.0, 2.2, 0.16, 0.34)
+		for step in 16:
+			var accent := 1.0 if step % 4 == 0 else 0.7
+			_add_fm_note(buf, rate, bar_start + step * beat * 0.25,
+					tones[arp_pattern[step]], beat * 0.6,
+					2.0, 2.8, 0.14, 0.16 * accent)
+		# Sparse high bell on the phrase starts.
+		if bar == 0 or bar == 4:
+			_add_fm_note(buf, rate, bar_start, tones[3] + 12, beat * 2.0,
+					3.01, 3.5, 0.7, 0.10)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in frames:
+		var value := int(clampf(buf[i], -1.0, 1.0) * 32767.0)
+		data.encode_s16(i * 2, value)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = frames
+	return stream
 
 
 func _download_log() -> void:
@@ -1238,7 +1320,7 @@ func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
 		return "螺旋の塔\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（累計MP100でデッキ引き継ぎ）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
-	return "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select\nゲームオーバー後: Enter で再開（累計MP100でデッキ引き継ぎ）/ N で最初から\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+	return "螺旋の塔\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（累計MP100でデッキ引き継ぎ）/ N で最初から\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
 
 
 func _set_paused(value: bool) -> void:
@@ -1260,6 +1342,14 @@ func _set_paused(value: bool) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# BGM starts on the first real input: browsers block audio before a
+	# user gesture, and the start screen guarantees one happens.
+	if bgm_on and bgm and not bgm.playing and (
+			(event is InputEventKey and event.pressed)
+			or (event is InputEventMouseButton and event.pressed)
+			or (event is InputEventScreenTouch and event.pressed)
+			or (event is InputEventJoypadButton and event.pressed)):
+		bgm.play()
 	if event is InputEventJoypadMotion and event.axis == 7 and stone_dialog:
 		var ddir := 0
 		if event.axis_value > 0.6:
@@ -1290,6 +1380,13 @@ func _input(event: InputEvent) -> void:
 		stone_stick_dir = dir
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_M:
+			bgm_on = not bgm_on
+			if bgm_on:
+				bgm.play()
+			else:
+				bgm.stop()
+			return
 		if event.keycode == KEY_L:
 			_download_log()
 			return
