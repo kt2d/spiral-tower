@@ -662,6 +662,24 @@ func _build_touch() -> void:
 		func() -> void:
 			touch_jump_y = false
 			_refresh_touch_state(), Vector2.ZERO, 72.0)
+	_touch_button("", Vector2(155, 480),
+		func() -> void:
+			if stone_dialog:
+				if swap_offer != "" or confirm_offer != "":
+					swap_index = maxi(swap_index - 1, 0)
+				else:
+					stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
+				_refresh_stone_dialog(),
+		func() -> void: pass, Vector2.UP)
+	_touch_button("", Vector2(155, 670),
+		func() -> void:
+			if stone_dialog:
+				if swap_offer != "" or confirm_offer != "":
+					swap_index = mini(swap_index + 1, 1 if confirm_offer != "" else 4)
+				else:
+					stone_index = (stone_index + 1) % _stone_entry_count()
+				_refresh_stone_dialog(),
+		func() -> void: pass, Vector2.DOWN)
 	_touch_button("デッキ回復", Vector2(520, 670),
 		func() -> void: _deck_reset(),
 		func() -> void: pass)
@@ -1006,7 +1024,7 @@ func _stone_entry_count() -> int:
 	# offer is unresolved) + 3 purchase offers.
 	if shop_phase:
 		return (0 if free_done else 3) + shop_offers.size() + 1
-	return 4
+	return 5  # 4 height choices + close (standard height)
 
 
 func _open_stone_dialog() -> void:
@@ -1076,6 +1094,7 @@ func _refresh_stone_dialog() -> void:
 	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "項目をタップ" if _is_touch() else "上下キー + Enter"]
 	for i in 4:
 		text += ("> " if i == stone_index else "  ") + lines[i] + "\n"
+	text += ("> " if stone_index == 4 else "  ") + "閉じる（標準の高さで進む）\n"
 	dialog_label.text = text
 
 
@@ -1169,6 +1188,8 @@ func _stone_choice(n: int) -> void:
 		swap_index = 0
 		_refresh_stone_dialog()
 		return
+	if n == 5:
+		n = 2  # close without choosing: standard height, no MP
 	var costs := {1: 6.0, 2: 0.0, 3: 12.0, 4: 20.0}
 	var adds := {1: 0.0, 2: 60.0, 3: 120.0, 4: 9999.0}
 	if mp < costs[n]:
@@ -1316,6 +1337,11 @@ func _update_hud(note: String = "") -> void:
 		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.modulate = Color(1.4, 1.4, 0.6) if kind == selected else Color(1, 1, 1, 0.75)
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.2, 0.2, 0.3, 0.8)
+		style.border_color = Color(1, 0.9, 0.2) if kind == selected else Color(0.5, 0.5, 0.5, 0.5)
+		style.set_border_width_all(6 if kind == selected else 1)
+		b.add_theme_stylebox_override("normal", style)
 		var count: Label = selector_counts.get(kind)
 		if count:
 			count.text = "x%d" % deck[kind]
@@ -1415,8 +1441,10 @@ func _input(event: InputEvent) -> void:
 					swap_free = false
 					confirm_offer = ""
 					_refresh_stone_dialog()
+				elif shop_phase:
+					_stone_choice(_stone_entry_count())  # close shop, open stone
 				else:
-					_stone_choice(2)
+					_stone_choice(2)  # close stone: standard height
 				return
 			match event.keycode:
 				KEY_UP, KEY_W:
@@ -1492,10 +1520,13 @@ func _input(event: InputEvent) -> void:
 				JOY_BUTTON_B:
 					if swap_offer != "" or confirm_offer != "":
 						swap_offer = ""
+						swap_free = false
 						confirm_offer = ""
 						_refresh_stone_dialog()
+					elif shop_phase:
+						_stone_choice(_stone_entry_count())  # close shop, open stone
 					else:
-						_stone_choice(2)
+						_stone_choice(2)  # close stone: standard height
 			return
 		if waiting_start and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
 			waiting_start = false
@@ -1544,9 +1575,9 @@ func _input(event: InputEvent) -> void:
 			return
 		if event.pressed and stone_dialog:
 			# Direct tap on a dialog line selects it. Text layout:
-			# line 0 header, then options; the main dialog has an
-			# extra shop header line before the shop entries, and
-			# confirm/swap sub-dialogs list their own options.
+			# line 0 header, then options; shop and stone phases
+			# each list their own entries, and confirm/swap
+			# sub-dialogs list theirs.
 			if event.position.x >= 320.0 and event.position.x <= 1140.0:
 				var line_h := dialog_label.get_line_height()
 				var text_line := int((event.position.y - 180.0) / line_h)
@@ -1562,14 +1593,11 @@ func _input(event: InputEvent) -> void:
 					if text_line >= 1 and text_line <= opt_count:
 						swap_index = text_line - 1
 						_stone_choice(0)
-				elif text_line >= 1 and text_line <= 4:
+				elif text_line >= 1 and text_line <= _stone_entry_count():
+					# Both phases list their entries from line 1 under
+					# a one-line header (shop entries, then heights).
 					stone_index = text_line - 1
-					_stone_choice(stone_index + 1)
-				elif text_line >= 6:
-					var entry := 4 + (text_line - 6)
-					if entry < _stone_entry_count():
-						stone_index = entry
-						_stone_choice(stone_index + 1)
+					_stone_choice(text_line)
 			touch_consumed[event.index] = true
 			return
 		# Block selector: tap selects, never places/flicks.
@@ -1725,6 +1753,10 @@ func _physics_process(delta: float) -> void:
 			and standing_body.has_meta("durability"):
 		var dur: float = standing_body.get_meta("durability") - delta
 		standing_body.set_meta("durability", dur)
+		if dur < 1.0:
+			for c in standing_body.get_children():
+				if c is Sprite2D:
+					c.modulate.a = 0.3 if int(Time.get_ticks_msec() / 120) % 2 == 0 else 1.0
 		if dur <= 0.0:
 			_log("block_broke", {"kind": standing_body.get_meta("kind", "")})
 			standing_body.queue_free()
