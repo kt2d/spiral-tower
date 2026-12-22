@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-22l"
+const BUILD_TAG := "2026-12-23q"
 
 var p = ParamsScript.new()
 
@@ -61,24 +61,12 @@ var pad_cursor_active := false
 var transitioning := false
 var stone_dialog := false
 var shop_phase := true
-var auto_mode := false
-var auto_route: Array = []  # footing bodies, current footing first, goal last
-var auto_hop := 1  # index into auto_route of the footing being aimed at
-var auto_phase := ""  # position / run / air
-var auto_source: Object = null
-var auto_prev_body: Object = null
-var auto_takeoff_x := 0.0
-var auto_landing_x := 0.0
-var auto_need_speed := 0.0
-var auto_dir_sign := 1.0
-var auto_jump_held := false
-var auto_phase_time := 0.0
-var auto_failures := 0
 var stone_index := 1
 var swap_offer := ""
 var free_offer := ""
 var seed_overridden := false
 var carried_rise_loop := 0
+var carried_loops := 0  # loops counted across restarts
 var cumulative_mp := 0.0  # saved MP; carrying the deck over costs 100
 var recovery_pushback_used := false  # deadline pushback once per loop
 var fresh_button: TouchScreenButton
@@ -244,9 +232,15 @@ func _make_texture(size: Vector2, color: Color, border: Color,
 	return ImageTexture.create_from_image(img)
 
 
-func _make_sprite(size: Vector2, color: Color, stripes: bool = false) -> Sprite2D:
+func _make_sprite(size: Vector2, color: Color, stripes: bool = false,
+		asset: String = "") -> Sprite2D:
 	var s := Sprite2D.new()
-	s.texture = _make_texture(size, color, color.darkened(0.45), stripes)
+	if asset != "":
+		s.texture = load("res://assets/blocks/" + asset + ".png")
+		s.scale = size / s.texture.get_size()
+	else:
+		s.texture = _make_texture(size, color, color.darkened(0.45), stripes)
+	s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	return s
 
 
@@ -261,12 +255,13 @@ func _build_background() -> void:
 	bg.size = Vector2(VIEW_W, VIEW_H)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(bg)
-	var tower := ColorRect.new()
-	tower.color = Color(0.16, 0.15, 0.22)
-	tower.position = Vector2(VIEW_W * 0.5 - 470, 0)
-	tower.size = Vector2(940, VIEW_H)
-	tower.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(tower)
+	var wall := TextureRect.new()
+	wall.texture = load("res://assets/wall-tile.png")
+	wall.stretch_mode = TextureRect.STRETCH_TILE
+	wall.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	wall.size = Vector2(VIEW_W, VIEW_H)
+	wall.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(wall)
 
 
 func _make_char_frame(leg_a: int, leg_b: int, arm: int, lean: int) -> ImageTexture:
@@ -316,7 +311,7 @@ func _build_player() -> void:
 	player_sprite.texture = char_frames.idle[0]
 	player_sprite.position = Vector2(0, -1)
 	player_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	player_sprite.scale = Vector2(0.5, 0.5)
+	player_sprite.scale = Vector2(1.0, 1.0)
 	player_sprite.z_index = 10
 	player.add_child(player_sprite)
 	add_child(player)
@@ -351,9 +346,13 @@ func _build_hud() -> void:
 		layer.add_child(b)
 		selector_buttons[kind] = b
 		var icon := TextureRect.new()
-		icon.texture = _make_texture(Vector2(56, 20), p.block_defs[kind].color, p.block_defs[kind].color.darkened(0.45), kind == "wide")
-		icon.position = Vector2(495 + i * 110 + 22, 560 + 34)
-		icon.size = Vector2(56, 20)
+		icon.texture = load("res://assets/blocks/" + kind + ".png")
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.stretch_mode = TextureRect.STRETCH_SCALE
+		var icon_size: Vector2 = p.block_defs[kind].size * 0.625
+		icon.position = Vector2(495 + i * 110 + (100.0 - icon_size.x) * 0.5,
+				560 + 34 + (20.0 - icon_size.y) * 0.5)
+		icon.size = icon_size
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(icon)
 		# Remaining count as its own large, outlined label: testers
@@ -746,20 +745,15 @@ func _fresh_start() -> void:
 	# MP reset. The local ranking is a record and stays.
 	deck_build = {}
 	carried_rise_loop = 0
+	carried_loops = 0
 	cumulative_mp = 0.0
 	_start_run()
 
 
 func _start_run() -> void:
-	_auto_stop()
 	for c in get_children():
 		if c.is_in_group("world"):
 			c.queue_free()
-	if not deck_build.is_empty() and cumulative_mp < 100.0:
-		deck_build = {}
-		carried_rise_loop = 0
-	elif not deck_build.is_empty():
-		cumulative_mp -= 100.0
 	if deck_build.is_empty():
 		deck_build = _random_deck()
 		_log("deck_build", deck_build.duplicate())
@@ -831,7 +825,7 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	shape.shape = rect
 	body.add_child(shape)
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
-	body.add_child(_make_sprite(size, color))
+	body.add_child(_make_sprite(size, color, false, "platform-start" if is_start else "platform-goal"))
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
 	body.set_meta("size", size)
@@ -844,10 +838,6 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 
 
 func _target_zoom() -> float:
-	# Camera distance follows the start-goal distance, not the loop
-	# count: short loops keep the character large, long loops pull
-	# back so the tower reads taller. A Low/Limit stone choice moves
-	# the zoom with the distance it actually sets.
 	var t := clampf((next_distance - p.loop_distance) \
 			/ (p.loop_distance_max - p.loop_distance), 0.0, 1.0)
 	return lerpf(1.25, 0.8, t)
@@ -897,7 +887,7 @@ func _spawn_obstacles() -> void:
 		rect.size = Vector2(64, 18)
 		shape.shape = rect
 		body.add_child(shape)
-		body.add_child(_make_sprite(Vector2(64, 18), Color(0.45, 0.42, 0.50)))
+		body.add_child(_make_sprite(Vector2(64, 18), Color(0.45, 0.42, 0.50), false, "board"))
 		body.set_meta("jump_mult", 1.0)
 		body.set_meta("is_fixed", true)
 		body.set_meta("is_obstacle", true)
@@ -960,7 +950,7 @@ func _place_block(at: Vector2) -> void:
 	shape.shape = rect
 	body.add_child(shape)
 	body.add_child(_make_sprite(def.size, def.color,
-		def.get("friction", 1.0) < 1.0))
+		def.get("friction", 1.0) < 1.0, selected))
 	body.set_meta("jump_mult", def.jump_mult)
 	body.set_meta("friction", def.get("friction", 1.0))
 	body.set_meta("is_fixed", false)
@@ -981,8 +971,6 @@ func _place_block(at: Vector2) -> void:
 	sfx_place.play()
 	_log("block_placed", {"kind": selected, "x": at.x, "y": at.y,
 		"remaining": deck.duplicate()})
-	if auto_mode and player.is_on_floor() and standing_body != null:
-		_auto_plan(standing_body)  # a new footing may shorten the route
 	if deck.wide + deck.small + deck.high + deck.sturdy == 0:
 		overlay_label.text = "ブロックがなくなりました\n%s でデッキ回復（次ループが短くなります）" % ("デッキ回復" if _is_touch() else "R")
 		overlay_label.visible = true
@@ -999,7 +987,6 @@ func _progression_distance(for_loop: int) -> float:
 func _deck_reset() -> void:
 	if game_over or waiting_start or stone_dialog or transitioning or paused:
 		return
-	_auto_stop()
 	# Sturdy is one per loop and does not come back on deck reset.
 	var sturdy_left: int = deck.sturdy
 	deck = deck_build.duplicate()
@@ -1068,7 +1055,6 @@ func _set_dialog_nav_visible(value: bool) -> void:
 
 
 func _open_stone_dialog() -> void:
-	_auto_stop()
 	stone_dialog = true
 	_set_dialog_nav_visible(true)
 	shop_phase = true
@@ -1323,19 +1309,17 @@ func _save_ranking(height: float) -> Array:
 func _game_over(reason: String) -> void:
 	if game_over:
 		return
-	_auto_stop()
 	game_over = true
 	cumulative_mp += mp
 	carried_rise_loop += loop_index
+	carried_loops += loop_index
 	sfx_game_over.play()
 	var scores := _save_ranking(total_height - player.position.y)
 	var rank_text := "\nランキング\n"
 	for i in scores.size():
 		rank_text += "%d. %.0f\n" % [i + 1, scores[i]]
-	var carry_text := "累計MP %.0f（引き継ぎに100必要）" % cumulative_mp
-	if cumulative_mp >= 100.0:
-		carry_text += " 引き継ぎ可能"
-	overlay_label.text = ("タイムクリア" if reason == "time_up" else ("本当のゲームオーバー" if cumulative_mp < 100.0 else "ゲームオーバー")) + "\n高度 %.0f  ループ %d\n%s\n%s で再開 / %s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"] + rank_text
+	var carry_text := "累計ループ %d" % carried_loops
+	overlay_label.text = ("タイムクリア" if reason == "time_up" else "ゲームオーバー") + "\n高度 %.0f  ループ %d\n%s\n%s で再開 / %s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"] + rank_text
 	overlay_label.visible = true
 	if fresh_button:
 		fresh_button.visible = true
@@ -1373,7 +1357,7 @@ func _update_hud(note: String = "") -> void:
 		p.tower_rise_max)
 	hud.text += "   Time: %.0fs" % run_time_left
 	hud.text += "   Deadline: %.0fs" % maxf((kill_y - player.position.y) / rise, 0.0)
-	hud.text += "   Slider move, Jump, Tap place, Flick select" if _is_touch() else "   Move A/D, Jump Space, Click place, R デッキ回復, G オート"
+	hud.text += "   Slider move, Jump, Tap place, Flick select" if _is_touch() else "   Move A/D, Jump Space, Click place, R デッキ回復"
 	if hud_note != "":
 		hud.text += "\n" + hud_note
 	for kind in selector_buttons:
@@ -1401,8 +1385,8 @@ func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\nショップ/魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（累計MP100でデッキ引き継ぎ）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
-	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nオート: G（経路を組んでから押すと、最適経路を自動で登る。操作で解除）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（累計MP100でデッキ引き継ぎ）/ N で最初から\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\nショップ/魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（デッキ引き継ぎ、ループ回数は累計）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（デッキ引き継ぎ、ループ回数は累計）/ N で最初から\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
 
 
 func _set_paused(value: bool) -> void:
@@ -1522,13 +1506,6 @@ func _input(event: InputEvent) -> void:
 			KEY_4:
 				if deck.sturdy > 0: selected = "sturdy"
 			KEY_R: _deck_reset()
-			KEY_G:
-				if not game_over and not stone_dialog and not waiting_start \
-						and not paused and not transitioning:
-					if auto_mode:
-						_auto_stop("オート解除")
-					else:
-						_auto_start()
 			KEY_N:
 				if game_over:
 					_fresh_start()
@@ -1766,342 +1743,6 @@ func _combo_fx(n: int) -> void:
 	tw2.chain().tween_callback(label.queue_free)
 
 
-# --- Auto mode (G): watch the assembled route clear itself ---
-# The route is the cheapest chain of footings from the one stood on
-# to the goal platform (Dijkstra over every footing: start, board
-# blocks, placed blocks, goal), where an edge exists only if the
-# player's own jump can make it: jump velocity x footing jump_mult
-# x run-up bonus, same gravity / fall gravity / move speed.
-# Control then feeds the same inputs a player has -- an analog
-# left/right amount and a held jump -- so acceleration, braking,
-# air control and jump height are the player's, not a teleport
-# along the route. Manual move/jump input cancels auto.
-
-func _body_size(b: Object) -> Vector2:
-	if b.has_meta("size"):
-		return b.get_meta("size")
-	if b.has_meta("obstacle_size"):
-		return b.get_meta("obstacle_size")
-	if b.has_meta("kind"):
-		return p.block_defs[b.get_meta("kind")].size
-	return Vector2(p.platform_width, 24)
-
-
-func _body_top(b: Object) -> float:
-	return b.position.y - _body_size(b).y * 0.5
-
-
-func _body_span(b: Object) -> Vector2:  # left, right
-	var half := _body_size(b).x * 0.5
-	return Vector2(b.position.x - half, b.position.x + half)
-
-
-func _jump_airtime(rise: float, jump_mult: float, speed_frac: float) -> float:
-	# Seconds from takeoff to coming back down to `rise` px above it,
-	# or -1 if that height is unreachable at this run-up speed.
-	var v: float = -p.jump_velocity * jump_mult \
-		* (1.0 + p.runup_jump_bonus * clampf(speed_frac, 0.0, 1.0))
-	var max_h: float = v * v / (2.0 * p.gravity)
-	if rise > max_h:
-		return -1.0
-	var t_up: float = v / p.gravity
-	var t_down: float = sqrt(2.0 * (max_h - rise) / (p.gravity * p.fall_gravity_mult))
-	return t_up + t_down
-
-
-func _auto_edge(a: Object, b: Object, obstacles: Array = [],
-		from_x: float = INF) -> Dictionary:
-	# Feasibility and cost of jumping from footing a to footing b,
-	# with the takeoff / landing x the controller should aim for.
-	# For the hop the character is about to make, from_x is the
-	# character's own position: the search starts there, not at
-	# the end of the footing stood on, and the landing is the tip
-	# of b nearest the character, 14px inside it -- never b's
-	# centre. Later hops start from the near edge of their footing
-	# with the same 14px margin.
-	var span_a := _body_span(a)
-	var span_b := _body_span(b)
-	var rise := _body_top(a) - _body_top(b)
-	var jump_mult: float = a.get_meta("jump_mult", 1.0)
-	# Run-up speed fraction the height alone demands (an 80px grid
-	# step from a Narrow needs the run-up bonus; standing jump is
-	# ~77px). Above 1.0 the step is simply not makeable.
-	var frac_for_height := 0.0
-	if rise > 0.0:
-		var v_need := sqrt(2.0 * p.gravity * rise)
-		frac_for_height = (v_need / (-p.jump_velocity * jump_mult) - 1.0) \
-			/ p.runup_jump_bonus
-		if frac_for_height > 1.0:
-			return {}
-	var takeoff: float
-	var landing: float
-	if is_finite(from_x):
-		takeoff = from_x
-		landing = span_b.x + 14.0 if b.position.x >= from_x \
-			else span_b.y - 14.0
-	elif span_b.x > span_a.y:  # b is to the right, with a gap
-		takeoff = span_a.y - 14.0
-		landing = span_b.x + 14.0
-	elif span_b.y < span_a.x:  # b is to the left, with a gap
-		takeoff = span_a.x + 14.0
-		landing = span_b.y - 14.0
-	else:  # spans overlap: jump more or less straight up/down
-		takeoff = clampf(b.position.x, span_a.x + 8.0, span_a.y - 8.0)
-		landing = clampf(takeoff, span_b.x + 8.0, span_b.y - 8.0)
-	var dist := absf(landing - takeoff)
-	var airtime := _jump_airtime(rise, jump_mult, 1.0)
-	if airtime <= 0.0:
-		return {}
-	var need_speed := maxf(dist / airtime, frac_for_height * p.move_speed)
-	if need_speed > p.move_speed:
-		return {}
-	# Reject hops whose arc passes through another footing: blocks
-	# are solid, so the player would bonk the underside. Sample the
-	# jump parabola (feet height) against the other footings.
-	if not obstacles.is_empty() and dist > 1.0:
-		var v: float = -p.jump_velocity * jump_mult \
-			* (1.0 + p.runup_jump_bonus * clampf(need_speed / p.move_speed, 0.0, 1.0))
-		for i in range(1, 12):
-			var t := airtime * float(i) / 12.0
-			var x := lerpf(takeoff, landing, float(i) / 12.0)
-			var feet_y: float = _body_top(a) - (v * t - 0.5 * p.gravity * t * t) \
-				if t <= v / p.gravity else _body_top(a) \
-				- (v * v / (2.0 * p.gravity) \
-				- 0.5 * p.gravity * p.fall_gravity_mult * pow(t - v / p.gravity, 2.0))
-			for o in obstacles:
-				if o == a or o == b or not is_instance_valid(o):
-					continue
-				var rect := Rect2(o.position - _body_size(o) * 0.5, _body_size(o))
-				if rect.grow(8.0).has_point(Vector2(x, feet_y - 18.0)):
-					return {}
-	# Cost ~ time in the air plus a per-jump penalty, so the route
-	# prefers few, comfortable hops over many marginal ones.
-	var cost: float = airtime + dist / p.move_speed * 0.3 + 0.25
-	return {"cost": cost, "takeoff": takeoff, "landing": landing,
-		"need_speed": need_speed, "rise": rise}
-
-
-func _auto_plan(from_body: Object) -> bool:
-	# Dijkstra from from_body to the goal over all footings.
-	if from_body == null or not is_instance_valid(from_body) \
-			or not is_instance_valid(target_platform):
-		return false
-	var nodes: Array = []
-	for b in get_tree().get_nodes_in_group("world"):
-		if is_instance_valid(b) and b.has_meta("jump_mult"):
-			nodes.append(b)
-	if not nodes.has(from_body) or not nodes.has(target_platform):
-		return false
-	var dist := {from_body: 0.0}
-	var prev := {}
-	var done := {}
-	while true:
-		var cur: Object = null
-		var best := INF
-		for b in nodes:
-			if not done.has(b) and dist.get(b, INF) < best:
-				best = dist[b]
-				cur = b
-		if cur == null or cur == target_platform:
-			break
-		done[cur] = true
-		for b in nodes:
-			if b == cur or done.has(b):
-				continue
-			if cur == from_body and b == auto_prev_body:
-				continue  # do not go straight back to the previous footing
-			var edge := _auto_edge(cur, b, nodes,
-				player.position.x if cur == from_body else INF)
-			if edge.is_empty():
-				continue
-			var nd: float = dist[cur] + edge.cost
-			if nd < dist.get(b, INF):
-				dist[b] = nd
-				prev[b] = cur
-	var goal_node: Object = target_platform
-	if not dist.has(target_platform):
-		var best_score := -INF
-		for b in dist:
-			if b == from_body:
-				continue
-			var score: float = b.position.x - b.position.y
-			if score > best_score:
-				best_score = score
-				goal_node = b
-		if goal_node == from_body:
-			return false
-	var route: Array = []
-	var node: Object = goal_node
-	while node != null:
-		route.push_front(node)
-		node = prev.get(node, null)
-	if route.size() < 2 or route[0] != from_body:
-		return false
-	auto_route = route
-	auto_hop = 1
-	auto_failures = 0
-	_auto_setup_hop()
-	return true
-
-
-func _auto_setup_hop() -> void:
-	auto_source = auto_route[auto_hop - 1]
-	var target: Object = auto_route[auto_hop]
-	var edge := _auto_edge(auto_source, target, [],
-		player.position.x if auto_hop == 1 else INF)
-	if edge.is_empty():
-		_auto_stop("オート: 経路が途切れました")
-		return
-	auto_takeoff_x = edge.takeoff
-	auto_landing_x = edge.landing
-	auto_need_speed = edge.need_speed
-	auto_dir_sign = signf(auto_landing_x - auto_takeoff_x)
-	if auto_dir_sign == 0.0:
-		auto_dir_sign = signf(auto_landing_x - player.position.x)
-	if auto_dir_sign == 0.0:
-		auto_dir_sign = 1.0
-	auto_phase = "position"
-	auto_phase_time = 0.0
-	auto_jump_held = false
-
-
-func _auto_start() -> void:
-	auto_prev_body = null  # a fresh start has no previous footing
-	if not player.is_on_floor() or standing_body == null:
-		_update_hud("オート: 足場の上で G を押してください")
-		return
-	if standing_body == target_platform:
-		return
-	if _auto_plan(standing_body) and auto_route.size() >= 2:
-		auto_mode = true
-		_log("auto_start", {"hops": auto_route.size() - 1})
-		_update_hud("オート: %d ジャンプの経路 (G / 操作で解除)" % (auto_route.size() - 1))
-	else:
-		_log("auto_no_route", {})
-		_update_hud("オート: 行ける足場がありません")
-
-
-func _auto_stop(note: String = "") -> void:
-	if auto_mode:
-		_log("auto_stop", {"note": note})
-	auto_mode = false
-	auto_route = []
-	auto_phase = ""
-	auto_jump_held = false
-	auto_prev_body = null
-	if note != "":
-		_update_hud(note)
-
-
-func _auto_control(delta: float, grounded: bool) -> float:
-	# Returns the analog left/right input for this frame, and sets
-	# jump_buffer / auto_jump_held when it is time to jump.
-	auto_phase_time += delta
-	if auto_hop >= auto_route.size() \
-			or not is_instance_valid(auto_route[auto_hop]) \
-			or not is_instance_valid(auto_source):
-		# A footing vanished (Hop collapses under the jump itself,
-		# durability breaks): mid-air, keep steering for the landing
-		# x and replan on landing; grounded, replan from here.
-		if not grounded and auto_hop < auto_route.size():
-			auto_phase = "air"
-			if player.velocity.y > -80.0:
-				auto_jump_held = false
-			var desired_vx0 := clampf((auto_landing_x - player.position.x) / 0.35,
-				-p.move_speed, p.move_speed)
-			return clampf(desired_vx0 / p.move_speed, -1.0, 1.0)
-		if grounded and standing_body != null and standing_body != auto_source \
-				and is_instance_valid(auto_source):
-			auto_prev_body = auto_source
-		if grounded and standing_body != null and standing_body != target_platform \
-				and _auto_plan(standing_body):
-			return 0.0
-		_auto_stop("オート: 経路が途切れました")
-		return 0.0
-	var target: Object = auto_route[auto_hop]
-	if grounded and auto_phase == "air":
-		# Landed somewhere: next hop, retry, or replan.
-		auto_jump_held = false
-		if standing_body == target:
-			if target == target_platform:
-				_auto_stop()
-				return 0.0
-			auto_prev_body = auto_source
-			if _auto_plan(standing_body):
-				return 0.0
-			_auto_stop("オート: 経路が途切れました")
-			return 0.0
-		if standing_body == auto_source:
-			auto_failures += 1
-			if auto_failures >= 3:
-				_auto_stop("オート: このジャンプが決まりませんでした")
-				return 0.0
-			_auto_setup_hop()
-			return 0.0
-		# Landed on an unintended footing: the footing just left is
-		# still the previous one, so the replan must not go straight
-		# back to it either.
-		auto_prev_body = auto_source
-		if standing_body != null and standing_body != target_platform \
-				and _auto_plan(standing_body):
-			return 0.0
-		_auto_stop("オート: 経路が途切れました")
-		return 0.0
-	if not grounded:
-		# Airborne (jumped, or walked off): steer for the landing x
-		# with the same air control a player has.
-		auto_phase = "air"
-		if player.velocity.y > -80.0:
-			auto_jump_held = false  # past the rise; no jump cut now
-		var desired_vx := clampf((auto_landing_x - player.position.x) / 0.35,
-			-p.move_speed, p.move_speed)
-		return clampf(desired_vx / p.move_speed, -1.0, 1.0)
-	if standing_body != auto_source:
-		# Slipped onto another footing without jumping: replan,
-		# with the footing just left as the previous one.
-		auto_prev_body = auto_source
-		if standing_body != null and standing_body != target_platform \
-				and _auto_plan(standing_body):
-			return 0.0
-		_auto_stop("オート: 経路が途切れました")
-		return 0.0
-	var span := _body_span(auto_source)
-	if auto_phase == "position":
-		# Get to the run-up start: far enough back from the takeoff
-		# point to reach the needed speed with the player's accel
-		# (and this footing's friction), inside the footing.
-		var friction: float = auto_source.get_meta("friction", 1.0)
-		var runup_len := clampf(auto_need_speed * auto_need_speed \
-			/ (2.0 * p.accel * maxf(friction, 0.05)) + 40.0, 40.0, 160.0)
-		var start_x := clampf(auto_takeoff_x - auto_dir_sign * runup_len,
-			span.x + 8.0, span.y - 8.0)
-		var dx := start_x - player.position.x
-		if absf(dx) < 10.0 or auto_phase_time > 1.5:
-			auto_phase = "run"
-			auto_phase_time = 0.0
-			return 0.0
-		# Walk there, easing off so braking does not overshoot.
-		var desired := clampf(dx / 0.25, -p.move_speed, p.move_speed)
-		return clampf(desired / p.move_speed, -1.0, 1.0)
-	# Run phase: build speed toward the takeoff point and jump at
-	# it (or at the footing's edge, whichever comes first). A slow
-	# hop just walks to the takeoff point and jumps from there.
-	var past_takeoff := (player.position.x - auto_takeoff_x) * auto_dir_sign >= -28.0
-	var at_edge := (auto_dir_sign > 0.0 and player.position.x > span.y - 28.0) \
-		or (auto_dir_sign < 0.0 and player.position.x < span.x + 28.0)
-	var fast_enough := player.velocity.x * auto_dir_sign >= auto_need_speed * 0.92
-	if (past_takeoff and (fast_enough or auto_need_speed < 70.0)) or at_edge \
-			or auto_phase_time > 2.0:
-		jump_buffer = p.jump_buffer_time
-		auto_jump_held = true  # held jump: full height, no jump cut
-		auto_phase = "air"
-		auto_phase_time = 0.0
-		return auto_dir_sign
-	if auto_need_speed < 70.0:
-		var dx2 := auto_takeoff_x - player.position.x
-		return clampf(dx2 / 0.25 / p.move_speed, -1.0, 1.0)
-	return auto_dir_sign
-
 
 func _physics_process(delta: float) -> void:
 	if game_over or transitioning or stone_dialog or waiting_start or paused:
@@ -2194,20 +1835,8 @@ func _physics_process(delta: float) -> void:
 	trigger_prev = lt
 	trigger_prev_r = rt
 	var axis := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-	var manual_move := touch_dir != 0.0 \
-		or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) \
-		or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) \
-		or Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_LEFT) \
-		or Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_RIGHT) \
-		or absf(axis) > 0.2
-	if auto_mode and (manual_move or jump_held):
-		_auto_stop("オート解除")
 	var dir := touch_dir
-	if auto_mode:
-		# Same input a player gives: analog left/right amount,
-		# plus jump_buffer / auto_jump_held set by the controller.
-		dir = _auto_control(delta, grounded)
-	else:
+	if true:
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			dir -= 1.0
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
@@ -2267,7 +1896,7 @@ func _physics_process(delta: float) -> void:
 		_log("jump", {"combo": combo, "mp_gain": gain, "mp": mp})
 		_update_hud()
 	if not (touch_jump or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
-			or Input.is_key_pressed(KEY_UP) or pad_jump_held or auto_jump_held) \
+			or Input.is_key_pressed(KEY_UP) or pad_jump_held) \
 			and player.velocity.y < p.jump_velocity * p.jump_cut_mult:
 		player.velocity.y = p.jump_velocity * p.jump_cut_mult
 
@@ -2297,8 +1926,9 @@ func _physics_process(delta: float) -> void:
 	# Ghost preview of selected block.
 	var def: Dictionary = p.block_defs[selected]
 	if ghost.texture == null or ghost.get_meta("kind", "") != selected:
-		ghost.texture = _make_texture(def.size, def.color, Color.WHITE,
-			def.get("friction", 1.0) < 1.0)
+		ghost.texture = load("res://assets/blocks/" + selected + ".png")
+		ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ghost.scale = def.size / ghost.texture.get_size()
 		ghost.set_meta("kind", selected)
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X),
 		Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
@@ -2326,7 +1956,7 @@ func _animate_player(delta: float, grounded: bool) -> void:
 	if absf(player.velocity.x) > 20.0:
 		facing = signf(player.velocity.x)
 	player_sprite.flip_h = false
-	player_sprite.scale = Vector2(0.5, 0.5)
+	player_sprite.scale = Vector2(1.0, 1.0)
 	if not grounded:
 		var frames: Array = char_frames.jump_west if facing < 0.0 else char_frames.jump_east
 		var idx := clampi(int((player.velocity.y + 500.0) / 1000.0 * 8.0), 0, 7)
@@ -2339,20 +1969,6 @@ func _animate_player(delta: float, grounded: bool) -> void:
 
 
 func _draw() -> void:
-	# Tower wall background: flat monotonous bricks, scrolling
-	# horizontally with the player as if wrapping around the tower.
-	var cam := get_viewport().get_camera_2d()
-	var origin := cam.global_position if cam else Vector2.ZERO
-	var scroll := player.position.x * 0.35
-	var bw := 128.0
-	var bh := 64.0
-	for row in range(-1, 17):
-		var y := origin.y - 360.0 + row * bh
-		var offset := (bw * 0.5 if row % 2 == 0 else 0.0) - fmod(scroll, bw)
-		for col in range(-1, 16):
-			var x := origin.x - 640.0 + col * bw + offset
-			var shade := 0.20 + 0.015 * float((row * 7 + col * 3) % 3)
-			draw_rect(Rect2(x, y, bw - 4, bh - 4), Color(shade, shade * 0.92, shade * 1.3))
 	# Deadline line (drawn where it actually kills) and target marker.
 	draw_line(Vector2(-640, kill_y), Vector2(640, kill_y),
 		Color(0.9, 0.3, 0.3, 0.7), 3.0)
@@ -2360,22 +1976,3 @@ func _draw() -> void:
 		var t := target_platform.position
 		draw_line(Vector2(-640, t.y), Vector2(640, t.y),
 			Color(0.3, 0.9, 0.9, 0.25), 2.0)
-	# Auto route as one stroke through the remaining footings, so
-	# the assembled path reads as a single line being traced.
-	if auto_mode and auto_route.size() > 1:
-		var pts := PackedVector2Array()
-		pts.append(player.position)
-		for i in range(auto_hop, auto_route.size()):
-			var a: Object = auto_route[i - 1]
-			var b: Object = auto_route[i]
-			if is_instance_valid(a) and is_instance_valid(b):
-				var edge := _auto_edge(a, b, [],
-					player.position.x if i == auto_hop else INF)
-				if not edge.is_empty():
-					if i > auto_hop:
-						pts.append(Vector2(edge.takeoff, _body_top(a) - 6.0))
-					pts.append(Vector2(edge.landing, _body_top(b) - 6.0))
-		if pts.size() > 1:
-			draw_polyline(pts, Color(1.0, 0.85, 0.3, 0.85), 4.0)
-			for pt in pts:
-				draw_circle(pt, 5.0, Color(1.0, 0.85, 0.3, 0.9))
