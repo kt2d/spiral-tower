@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24u"
+const BUILD_TAG := "2026-12-24v"
 
 var p = ParamsScript.new()
 
@@ -243,9 +243,6 @@ func _ready() -> void:
 	deadline_sprite = Sprite2D.new()
 	deadline_sprite.texture = load("res://assets/deadline.png")
 	deadline_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var deadline_mat := CanvasItemMaterial.new()
-	deadline_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	deadline_sprite.material = deadline_mat
 	add_child(deadline_sprite)
 	_build_touch()
 	_build_ghost()
@@ -395,14 +392,29 @@ func _build_background() -> void:
 	bg.size = Vector2(VIEW_W, VIEW_H)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(bg)
-	var wall := TextureRect.new()
-	wall.texture = load("res://assets/wall-tile.png")
-	wall.stretch_mode = TextureRect.STRETCH_TILE
-	wall.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	wall.size = Vector2(VIEW_W, VIEW_H)
-	wall.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wall.modulate = Color(0.45, 0.48, 0.55)
-	layer.add_child(wall)
+	var wall_root := Control.new()
+	wall_root.size = Vector2(VIEW_W, VIEW_H)
+	wall_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wall_root.modulate = Color(0.55, 0.58, 0.66)
+	var base_texs: Array[Texture2D] = [load("res://assets/wall/base_1.png"), load("res://assets/wall/base_2.png"), load("res://assets/wall/base_1.png"), load("res://assets/wall/base_3_moss.png"), load("res://assets/wall/crack_1.png")]
+	var deco_texs: Array[Texture2D] = [load("res://assets/wall/deco_grate.png"), load("res://assets/wall/deco_carved.png"), load("res://assets/wall/deco_rivet.png"), load("res://assets/wall/crack_2.png"), load("res://assets/wall/moss_heavy.png")]
+	var tile_sz := 64
+	var cols := int(ceil(float(VIEW_W) / tile_sz))
+	var rows := int(ceil(float(VIEW_H) / tile_sz))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261224
+	for ry in rows:
+		for cx in cols:
+			var t_rect := TextureRect.new()
+			t_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			t_rect.stretch_mode = TextureRect.STRETCH_SCALE
+			t_rect.size = Vector2(tile_sz, tile_sz)
+			t_rect.position = Vector2(cx * tile_sz, ry * tile_sz)
+			t_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var pool := deco_texs if rng.randf() < 0.08 else base_texs
+			t_rect.texture = pool[rng.randi_range(0, pool.size() - 1)]
+			wall_root.add_child(t_rect)
+	layer.add_child(wall_root)
 
 
 func _make_char_frame(leg_a: int, leg_b: int, arm: int, lean: int) -> ImageTexture:
