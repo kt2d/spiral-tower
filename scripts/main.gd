@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24r"
+const BUILD_TAG := "2026-12-24u"
 
 var p = ParamsScript.new()
 
@@ -982,7 +982,7 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
 	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
 	platform_sprite.scale = Vector2(size.x / 300.0, size.x / 300.0)
-	platform_sprite.position = Vector2(0, 88.0 * size.x / 300.0)
+	platform_sprite.position = Vector2(0, 63.0 * size.x / 300.0)
 	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
