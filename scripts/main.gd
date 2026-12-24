@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24v"
+const BUILD_TAG := "2026-12-24z"
 
 var p = ParamsScript.new()
 
@@ -517,11 +517,11 @@ func _build_hud() -> void:
 		var icon := TextureRect.new()
 		icon.texture = load("res://assets/blocks/" + kind + ".png")
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		icon.stretch_mode = TextureRect.STRETCH_SCALE
-		var icon_size: Vector2 = p.block_defs[kind].size * minf(0.625, 80.0 / p.block_defs[kind].size.x)
-		icon.position = Vector2(495 + i * 110 + (100.0 - icon_size.x) * 0.5,
-				640 + 34 + (20.0 - icon_size.y) * 0.5)
-		icon.size = icon_size
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var box := Vector2(80.0, 18.0)
+		icon.size = box
+		icon.position = Vector2(495 + i * 110 + (100.0 - box.x) * 0.5, 640 + 31)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(icon)
 		# Remaining count as its own large, outlined label: testers
@@ -985,16 +985,19 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 		var max_loop := int((p.loop_distance_max - p.loop_distance) / p.loop_distance_step)
 		var over := maxi(loop_index - max_loop, 0)
 		width = maxf(p.platform_width - over * 30.0, 120.0)
-	var size := Vector2(width, 24)
+	var s := width / 300.0
+	var visual_h := 75.0 * s
+	var size := Vector2(width, visual_h)
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
 	rect.size = size
 	shape.shape = rect
+	shape.position = Vector2(0, -12.0 + visual_h * 0.5)
 	body.add_child(shape)
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
 	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
-	platform_sprite.scale = Vector2(size.x / 300.0, size.x / 300.0)
-	platform_sprite.position = Vector2(0, 63.0 * size.x / 300.0)
+	platform_sprite.scale = Vector2(s, s)
+	platform_sprite.position = Vector2(0, -12.0 + (75.0 - 48.0) * s)
 	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
@@ -2157,6 +2160,7 @@ func _draw() -> void:
 	# Deadline line (drawn where it actually kills) and target marker.
 	if deadline_sprite:
 		deadline_sprite.position = Vector2(0, kill_y + 48)
+		draw_rect(Rect2(-2000, kill_y + 48, 4000, 3000), Color(0.78, 0.06, 0.06, 0.24))
 	if is_instance_valid(target_platform):
 		var t := target_platform.position
 		draw_line(Vector2(-640, t.y), Vector2(640, t.y),
