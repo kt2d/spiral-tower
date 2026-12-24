@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24zs"
+const BUILD_TAG := "2026-12-24zu"
 
 var p = ParamsScript.new()
 
@@ -127,6 +127,8 @@ var sfx_place: AudioStreamPlayer
 var sfx_denied: AudioStreamPlayer
 var sfx_loop: AudioStreamPlayer
 var sfx_game_over: AudioStreamPlayer
+var sfx_bonk: AudioStreamPlayer
+var was_on_ceiling := false
 var bgm: AudioStreamPlayer
 var bgm_on := true
 var air_peak_fall := 0.0
@@ -710,6 +712,9 @@ func _build_sfx() -> void:
 	sfx_game_over = AudioStreamPlayer.new()
 	sfx_game_over.stream = _make_tone(330.0, 80.0, 0.5, 0.5, 0.1)
 	add_child(sfx_game_over)
+	sfx_bonk = AudioStreamPlayer.new()
+	sfx_bonk.stream = _make_tone(240.0, 95.0, 0.08, 0.55, 0.25)
+	add_child(sfx_bonk)
 	# BGM is FM-synthesized into a looping stream here, same trick as the
 	# tones above: no audio asset, no JS, one source for Web and native.
 	# Playback starts on the first input (browser autoplay rules), M toggles.
@@ -1932,6 +1937,15 @@ func _input(event: InputEvent) -> void:
 			return
 		if paused:
 			return
+		if event.pressed and waiting_start:
+			for i in menu_buttons.size():
+				var mb: Button = menu_buttons[i]
+				if Rect2(mb.position, mb.size).has_point(event.position):
+					touch_consumed[event.index] = true
+					_menu_choose(i)
+					return
+			touch_consumed[event.index] = true
+			return
 		if event.pressed and stone_dialog:
 			# Direct tap on a dialog line selects it. Text layout:
 			# line 0 header, then options; shop and stone phases
@@ -2244,6 +2258,10 @@ func _physics_process(delta: float) -> void:
 		player.velocity.y = p.jump_velocity * p.jump_cut_mult
 
 	player.move_and_slide()
+	var on_ceil := player.is_on_ceiling()
+	if on_ceil and not was_on_ceiling and sfx_bonk:
+		sfx_bonk.play()
+	was_on_ceiling = on_ceil
 	_animate_player(delta, grounded)
 	player.position.x = clampf(player.position.x, -580.0, 580.0)
 
