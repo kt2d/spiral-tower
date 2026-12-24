@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24zd"
+const BUILD_TAG := "2026-12-24zi"
 
 var p = ParamsScript.new()
 
@@ -82,6 +82,8 @@ var pause_panel: TextureRect
 var pause_banner: TextureRect
 var title_rect: TextureRect
 var dialog_panel: TextureRect
+var dialog_banner: TextureRect
+var dialog_icons: Array[TextureRect] = []
 var gameover_panel: TextureRect
 var gameover_banner: TextureRect
 var menu_layer: CanvasLayer
@@ -146,14 +148,26 @@ func _ready() -> void:
 	_build_hud()
 	dialog_panel = TextureRect.new()
 	dialog_panel.texture = load("res://assets/dialog-panel.png")
-	dialog_panel.position = Vector2(190, 100)
-	dialog_panel.size = Vector2(900, 520)
-	dialog_panel.stretch_mode = TextureRect.STRETCH_SCALE
+	dialog_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	dialog_panel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dialog_panel.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dialog_panel.position = Vector2(190, 90)
+	dialog_panel.size = Vector2(900, 540)
 	dialog_panel.visible = false
 	dialog_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var dpl := CanvasLayer.new()
 	dpl.layer = 1
+	dialog_banner = TextureRect.new()
+	dialog_banner.texture = load("res://assets/banner-shop.png")
+	dialog_banner.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	dialog_banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dialog_banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dialog_banner.position = Vector2(460, 126)
+	dialog_banner.size = Vector2(360, 82)
+	dialog_banner.visible = false
+	dialog_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dpl.add_child(dialog_panel)
+	dpl.add_child(dialog_banner)
 	add_child(dpl)
 	gameover_panel = TextureRect.new()
 	gameover_panel.texture = load("res://assets/gameover-panel.png")
@@ -177,12 +191,24 @@ func _ready() -> void:
 	gpl.add_child(gameover_banner)
 	add_child(gpl)
 	dialog_label = Label.new()
-	dialog_label.position = Vector2(340, 180)
-	dialog_label.add_theme_font_size_override("font_size", 32)
+	dialog_label.position = Vector2(300, 214)
+	dialog_label.size = Vector2(680, 310)
+	dialog_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialog_label.add_theme_font_size_override("font_size", 24)
 	dialog_label.visible = false
 	var dl := CanvasLayer.new()
 	dl.layer = 2
 	dl.add_child(dialog_label)
+	for i in 5:
+		var ic := TextureRect.new()
+		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size = Vector2(56, 20)
+		ic.visible = false
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dl.add_child(ic)
+		dialog_icons.append(ic)
 	add_child(dl)
 	title_rect = TextureRect.new()
 	title_rect.texture = load("res://assets/title.png")
@@ -265,7 +291,7 @@ func _ready() -> void:
 	pause_banner.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pause_banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pause_banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pause_banner.position = Vector2(460, 118)
+	pause_banner.position = Vector2(460, 148)
 	pause_banner.size = Vector2(360, 84)
 	pause_banner.visible = false
 	pause_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1036,7 +1062,7 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
 	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
 	platform_sprite.scale = Vector2(s, s)
-	platform_sprite.position = Vector2(0, -12.0 + (75.0 - 66.0) * s)
+	platform_sprite.position = Vector2(0, -12.0 + 37.0 * s)
 	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
@@ -1290,6 +1316,11 @@ func _open_stone_dialog() -> void:
 
 
 func _refresh_stone_dialog() -> void:
+	for ic in dialog_icons:
+		ic.visible = false
+	if dialog_banner:
+		var use_shop := shop_phase or confirm_offer != "" or swap_offer != ""
+		dialog_banner.texture = load("res://assets/banner-shop.png" if use_shop else "res://assets/banner-next-stage.png")
 	if confirm_offer != "":
 		var names0 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 		var text0: String = "追加の確認 (%s を追加 MP%.0f)\n" % [names0[confirm_offer], p.shop_costs[confirm_offer]]
@@ -1312,19 +1343,39 @@ func _refresh_stone_dialog() -> void:
 		return
 	if shop_phase:
 		var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+		var descs := {"wide": "広い・すべる・6秒", "small": "標準・安定・4秒", "high": "高跳び1.35倍・3秒", "sturdy": "超耐久・ほぼ不壊"}
 		var text := "ショップ  MP %.1f  (デッキ %d/%d)\n" % [mp, _deck_total(), p.deck_max]
 		var idx := 0
 		if not free_done:
-			text += ("> " if idx == stone_index else "  ") + "無料で受け取る -> %s%s\n" % [names3[free_offer], " (上限のため交換)" if _deck_total() >= p.deck_max else ""]
+			text += ("> " if idx == stone_index else "  ") + "無料 -> %s（%s）%s\n" % [names3[free_offer], descs[free_offer], " [要交換]" if _deck_total() >= p.deck_max else ""]
 			idx += 1
 			text += ("> " if idx == stone_index else "  ") + "無料を拒否する\n"
 			idx += 1
 			text += ("> " if idx == stone_index else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
 			idx += 1
 		for i in shop_offers.size():
-			text += ("> " if idx + i == stone_index else "  ") + "購入 -> " + names3[shop_offers[i]] + " (MP%.0f)\n" % p.shop_costs[shop_offers[i]]
+			var ok: String = shop_offers[i]
+			text += ("> " if idx + i == stone_index else "  ") + "購入 -> %s (MP%.0f) %s\n" % [names3[ok], p.shop_costs[ok], descs[ok]]
 		text += ("> " if idx + shop_offers.size() == stone_index else "  ") + "閉じる\n"
 		dialog_label.text = text
+		var lh := float(dialog_label.get_line_height())
+		var icon_slot := 0
+		var icon_x := 895.0
+		if not free_done:
+			var ic0: TextureRect = dialog_icons[icon_slot]
+			ic0.texture = load("res://assets/blocks/" + free_offer + ".png")
+			ic0.position = Vector2(icon_x, dialog_label.position.y + lh + 4.0)
+			ic0.visible = true
+			icon_slot += 1
+		var base_line := 1 if free_done else 4
+		for i in shop_offers.size():
+			if icon_slot >= dialog_icons.size():
+				break
+			var ic: TextureRect = dialog_icons[icon_slot]
+			ic.texture = load("res://assets/blocks/" + shop_offers[i] + ".png")
+			ic.position = Vector2(icon_x, dialog_label.position.y + float(base_line + i) * lh + 4.0)
+			ic.visible = true
+			icon_slot += 1
 		return
 	var base := _progression_distance(loop_index + 1)
 	var lines := [
@@ -1533,9 +1584,9 @@ func _game_over(reason: String) -> void:
 	for i in mini(scores.size(), 5):
 		rank_text += "\n%2d. %6.0f" % [i + 1, scores[i]]
 	var carry_text := "累計ループ %d" % carried_loops
-	overlay_label.text = ("タイムクリア\n" if reason == "time_up" else "") + "高度 %.0f  ループ %d\n%s\n%s で再開 / %s\n%s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から", rank_text]
-	overlay_label.position = Vector2(350, 240)
-	overlay_label.size = Vector2(580, 248)
+	overlay_label.text = ("タイムクリア\n" if reason == "time_up" else "") + "高度 %.0f  ループ %d\n%s\n%s で再開 / %s%s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から", rank_text]
+	overlay_label.position = Vector2(340, 232)
+	overlay_label.size = Vector2(600, 286)
 	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	overlay_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	overlay_label.visible = true
@@ -1616,8 +1667,8 @@ func _set_paused(value: bool) -> void:
 	if bgm:
 		bgm.stream_paused = paused
 	overlay_label.text = _manual_text() + "\n\n▶ %s で再開" % ("右上の ||" if _is_touch() else "P / Esc")
-	overlay_label.position = Vector2(300, 210)
-	overlay_label.size = Vector2(680, 340)
+	overlay_label.position = Vector2(332, 236)
+	overlay_label.size = Vector2(616, 290)
 	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	overlay_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	overlay_label.visible = paused
@@ -1846,7 +1897,7 @@ func _input(event: InputEvent) -> void:
 			# sub-dialogs list theirs.
 			if event.position.x >= 320.0 and event.position.x <= 1140.0:
 				var line_h := dialog_label.get_line_height()
-				var text_line := int((event.position.y - 180.0) / line_h)
+				var text_line := int((event.position.y - 214.0) / line_h)
 				if confirm_offer != "":
 					if text_line >= 1 and text_line <= 2:
 						swap_index = text_line - 1
@@ -1981,6 +2032,11 @@ func _combo_fx(n: int) -> void:
 
 func _physics_process(delta: float) -> void:
 	dialog_panel.visible = dialog_label.visible
+	if dialog_banner:
+		dialog_banner.visible = dialog_label.visible
+	if not dialog_label.visible:
+		for ic in dialog_icons:
+			ic.visible = false
 	gameover_panel.visible = game_over
 	if gameover_banner:
 		gameover_banner.visible = game_over
