@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24p"
+const BUILD_TAG := "2026-12-24r"
 
 var p = ParamsScript.new()
 
@@ -204,6 +204,9 @@ func _ready() -> void:
 	title_label.position = Vector2(490, 90)
 	title_label.add_theme_font_size_override("font_size", 16)
 	menu_layer.add_child(title_label)
+	var menu_font := load("res://assets/spiral_tower_font_48.fnt") as Font
+	if menu_font == null:
+		menu_font = load("res://assets/spiral_tower_font.fnt") as Font
 	var items := ["START GAME", "DECK SELECT", "RANKING", "OPTIONS"]
 	for i in items.size():
 		var b := Button.new()
@@ -211,16 +214,17 @@ func _ready() -> void:
 		b.position = Vector2(420, 436 + i * 68)
 		b.size = Vector2(440, 52)
 		b.clip_contents = true
-		var menu_font := SystemFont.new()
-		menu_font.font_names = PackedStringArray(["Noto Sans JP", "Sans"])
-		b.add_theme_font_override("font", menu_font)
-		b.add_theme_font_size_override("font_size", 28)
-		b.add_theme_color_override("font_color", Color(0.96, 0.86, 0.60))
-		b.add_theme_color_override("font_shadow_color", Color(0.04, 0.03, 0.02, 1.0))
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		if menu_font != null:
+			b.add_theme_font_override("font", menu_font)
+		b.add_theme_font_size_override("font_size", 24)
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_color_override("font_hover_color", Color.WHITE)
+		b.add_theme_color_override("font_focus_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", Color.WHITE)
+		b.add_theme_constant_override("outline_size", 0)
 		b.add_theme_constant_override("shadow_offset_x", 0)
-		b.add_theme_constant_override("shadow_offset_y", 2)
-		b.add_theme_constant_override("outline_size", 3)
-		b.add_theme_color_override("font_outline_color", Color.BLACK)
+		b.add_theme_constant_override("shadow_offset_y", 0)
 		var idx := i
 		b.pressed.connect(func() -> void: _menu_choose(idx))
 		menu_layer.add_child(b)
@@ -976,13 +980,18 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	shape.shape = rect
 	body.add_child(shape)
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
-	body.add_child(_make_sprite(size, color, false, "platform-start" if is_start else "platform-goal"))
+	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
+	platform_sprite.scale = Vector2(size.x / 300.0, size.x / 300.0)
+	platform_sprite.position = Vector2(0, 88.0 * size.x / 300.0)
+	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
 	body.set_meta("size", size)
 	if not is_start:
 		var stone := _make_sprite(Vector2(28, 40), Color(0.55, 0.85, 1.0))
-		stone.position = Vector2(0, -32)
+		stone.texture = load("res://assets/magic-stone.png")
+		stone.scale = Vector2(0.75, 0.75)
+		stone.position = Vector2(0, -44)
 		body.add_child(stone)
 	add_child(body)
 	return body
