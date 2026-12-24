@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24zb"
+const BUILD_TAG := "2026-12-24zd"
 
 var p = ParamsScript.new()
 
@@ -77,7 +77,9 @@ var confirm_offer := ""  # shop addition awaiting confirmation (below deck max)
 var swap_index := 0
 var dialog_label: Label
 var overlay_label: Label
-var pause_panel: ColorRect
+var pause_dim: ColorRect
+var pause_panel: TextureRect
+var pause_banner: TextureRect
 var title_rect: TextureRect
 var dialog_panel: TextureRect
 var gameover_panel: TextureRect
@@ -244,15 +246,34 @@ func _ready() -> void:
 		menu_layer.add_child(b)
 		menu_buttons.append(b)
 	_update_menu()
-	pause_panel = ColorRect.new()
-	pause_panel.color = Color(0.05, 0.05, 0.12, 0.92)
-	pause_panel.position = Vector2(320, 0)
-	pause_panel.size = Vector2(640, 720)
+	pause_dim = ColorRect.new()
+	pause_dim.color = Color(0.03, 0.04, 0.08, 0.65)
+	pause_dim.size = Vector2(VIEW_W, VIEW_H)
+	pause_dim.visible = false
+	pause_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_panel = TextureRect.new()
+	pause_panel.texture = load("res://assets/pause-panel.png")
+	pause_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pause_panel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pause_panel.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pause_panel.position = Vector2(220, 100)
+	pause_panel.size = Vector2(840, 520)
 	pause_panel.visible = false
 	pause_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_banner = TextureRect.new()
+	pause_banner.texture = load("res://assets/banner-pause.png")
+	pause_banner.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pause_banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pause_banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pause_banner.position = Vector2(460, 118)
+	pause_banner.size = Vector2(360, 84)
+	pause_banner.visible = false
+	pause_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pl := CanvasLayer.new()
 	pl.layer = 1
+	pl.add_child(pause_dim)
 	pl.add_child(pause_panel)
+	pl.add_child(pause_banner)
 	add_child(pl)
 	deadline_sprite = Sprite2D.new()
 	deadline_sprite.texture = load("res://assets/deadline.png")
@@ -956,8 +977,12 @@ func _start_run() -> void:
 	stone_dialog = false
 	_set_dialog_nav_visible(false)
 	paused = false
+	if pause_dim:
+		pause_dim.visible = false
 	if pause_panel:
 		pause_panel.visible = false
+	if pause_banner:
+		pause_banner.visible = false
 	if dialog_label:
 		dialog_label.visible = false
 	if overlay_label and not waiting_start:
@@ -1011,7 +1036,7 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
 	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
 	platform_sprite.scale = Vector2(s, s)
-	platform_sprite.position = Vector2(0, -12.0 + (75.0 - 48.0) * s)
+	platform_sprite.position = Vector2(0, -12.0 + (75.0 - 66.0) * s)
 	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
@@ -1020,7 +1045,7 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 		var stone := _make_sprite(Vector2(28, 40), Color(0.55, 0.85, 1.0))
 		stone.texture = load("res://assets/magic-stone.png")
 		stone.scale = Vector2(0.75, 0.75)
-		stone.position = Vector2(0, -44)
+		stone.position = Vector2(0, -36)
 		body.add_child(stone)
 	add_child(body)
 	return body
@@ -1590,9 +1615,17 @@ func _set_paused(value: bool) -> void:
 	paused = value
 	if bgm:
 		bgm.stream_paused = paused
-	overlay_label.text = _manual_text() + "\n\nポーズ中: %s で再開" % ("右上の ||" if _is_touch() else "P / Esc")
+	overlay_label.text = _manual_text() + "\n\n▶ %s で再開" % ("右上の ||" if _is_touch() else "P / Esc")
+	overlay_label.position = Vector2(300, 210)
+	overlay_label.size = Vector2(680, 340)
+	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	overlay_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	overlay_label.visible = paused
+	if pause_dim:
+		pause_dim.visible = paused
 	pause_panel.visible = paused
+	if pause_banner:
+		pause_banner.visible = paused
 	if paused:
 		pause_start_msec = Time.get_ticks_msec()
 		ghost.visible = false
