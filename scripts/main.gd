@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24zo"
+const BUILD_TAG := "2026-12-24zs"
 
 var p = ParamsScript.new()
 
@@ -331,6 +331,10 @@ func _ready() -> void:
 	deadline_sprite = Sprite2D.new()
 	deadline_sprite.texture = load("res://assets/deadline.png")
 	deadline_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	deadline_sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	deadline_sprite.region_enabled = true
+	var dtex: Texture2D = deadline_sprite.texture
+	deadline_sprite.region_rect = Rect2(0, 0, 4000, dtex.get_size().y)
 	add_child(deadline_sprite)
 	_build_touch()
 	_build_ghost()
@@ -1077,8 +1081,12 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 		var max_loop := int((p.loop_distance_max - p.loop_distance) / p.loop_distance_step)
 		var over := maxi(loop_index - max_loop, 0)
 		width = maxf(p.platform_width - over * 30.0, 120.0)
-	var s := width / 300.0
-	var visual_h := 75.0 * s
+	var tex_key := "platform-start" if is_start else "platform-goal"
+	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
+	var platform_sprite := _make_sprite(Vector2(width, 24), color, false, tex_key)
+	var tex_sz := platform_sprite.texture.get_size()
+	var s := width / tex_sz.x
+	var visual_h := tex_sz.y * s
 	var size := Vector2(width, visual_h)
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
@@ -1086,10 +1094,8 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	shape.shape = rect
 	shape.position = Vector2(0, -12.0 + visual_h * 0.5)
 	body.add_child(shape)
-	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
-	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
 	platform_sprite.scale = Vector2(s, s)
-	platform_sprite.position = Vector2(0, -12.0 + 23.0 * s)
+	platform_sprite.position = Vector2(0, -12.0 + visual_h * 0.5)
 	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
@@ -1601,7 +1607,15 @@ func _game_over(reason: String) -> void:
 	cumulative_mp += mp
 	carried_rise_loop += loop_index
 	carried_loops += loop_index
-	sfx_game_over.play()
+	var is_time_up := reason == "time_up"
+	if is_time_up:
+		sfx_loop.play()
+	else:
+		sfx_game_over.play()
+	if gameover_panel:
+		gameover_panel.texture = load("res://assets/pause-panel.png" if is_time_up else "res://assets/gameover-panel.png")
+	if gameover_banner:
+		gameover_banner.texture = load("res://assets/banner-result.png" if is_time_up else "res://assets/banner-gameover.png")
 	var scores := _save_ranking(total_height - player.position.y)
 	var rank_text := "【ランキング TOP5】"
 	for i in mini(scores.size(), 5):
@@ -1883,7 +1897,7 @@ func _input(event: InputEvent) -> void:
 			_start_run()
 			return
 		match event.button_index:
-			JOY_BUTTON_DPAD_UP, JOY_BUTTON_Y:
+			JOY_BUTTON_Y:
 				_deck_reset()
 			JOY_BUTTON_LEFT_SHOULDER:
 				_cycle_selected(-1)

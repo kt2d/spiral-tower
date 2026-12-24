@@ -48,9 +48,9 @@ var deadline_jump_power_scale := 15.0  # deadline start rises this many px per u
 
 # --- Blocks: size in px, jump_mult applies when jumping from it ---
 var block_defs := {
-	"wide":  {"size": Vector2(128, 20), "jump_mult": 0.82, "friction": 0.18, "durability": 6.0,  "color": Color(0.35, 0.75, 0.45)},
-	"small": {"size": Vector2(56, 20),  "jump_mult": 1.0, "friction": 1.0, "durability": 4.0,  "color": Color(0.95, 0.80, 0.35)},
-	"high":  {"size": Vector2(72, 28),  "jump_mult": 1.35, "friction": 1.0, "durability": 3.0, "color": Color(0.85, 0.45, 0.85)},
+	"wide":  {"size": Vector2(128, 20), "jump_mult": 1.0, "friction": 0.18, "durability": 6.0,  "color": Color(0.35, 0.75, 0.45)},
+	"small": {"size": Vector2(56, 20),  "jump_mult": 0.82, "friction": 1.0, "durability": 4.0,  "color": Color(0.95, 0.80, 0.35)},
+	"high":  {"size": Vector2(28, 28),  "jump_mult": 1.35, "friction": 1.0, "durability": 3.0, "color": Color(0.85, 0.45, 0.85)},
 	"sturdy": {"size": Vector2(56, 20), "jump_mult": 1.0, "friction": 1.0, "durability": 9999.0, "color": Color(0.55, 0.55, 0.60)},
 }
 
