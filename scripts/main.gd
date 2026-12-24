@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24z"
+const BUILD_TAG := "2026-12-24zb"
 
 var p = ParamsScript.new()
 
@@ -81,6 +81,7 @@ var pause_panel: ColorRect
 var title_rect: TextureRect
 var dialog_panel: TextureRect
 var gameover_panel: TextureRect
+var gameover_banner: TextureRect
 var menu_layer: CanvasLayer
 var menu_index := 0
 var menu_buttons: Array = []
@@ -162,6 +163,16 @@ func _ready() -> void:
 	var gpl := CanvasLayer.new()
 	gpl.layer = 1
 	gpl.add_child(gameover_panel)
+	gameover_banner = TextureRect.new()
+	gameover_banner.texture = load("res://assets/banner-gameover.png")
+	gameover_banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	gameover_banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	gameover_banner.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	gameover_banner.position = Vector2(460, 162)
+	gameover_banner.size = Vector2(360, 72)
+	gameover_banner.visible = false
+	gameover_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gpl.add_child(gameover_banner)
 	add_child(gpl)
 	dialog_label = Label.new()
 	dialog_label.position = Vector2(340, 180)
@@ -182,12 +193,15 @@ func _ready() -> void:
 	tl.add_child(title_rect)
 	add_child(tl)
 	overlay_label = Label.new()
-	overlay_label.position = Vector2(310, 200)
-	overlay_label.size = Vector2(660, 320)
+	overlay_label.position = Vector2(360, 250)
+	overlay_label.size = Vector2(560, 270)
 	overlay_label.add_theme_font_override("font", SystemFont.new())
 	overlay_label.add_theme_font_size_override("font_size", 16)
 	overlay_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label_backing(overlay_label)
+	var overlay_style := StyleBoxFlat.new()
+	overlay_style.bg_color = Color(0.04, 0.05, 0.09, 0.35)
+	overlay_label.add_theme_stylebox_override("normal", overlay_style)
 	overlay_label.text = _manual_text()
 	overlay_label.visible = false
 	var ol := CanvasLayer.new()
@@ -1494,9 +1508,11 @@ func _game_over(reason: String) -> void:
 	for i in mini(scores.size(), 5):
 		rank_text += "\n%2d. %6.0f" % [i + 1, scores[i]]
 	var carry_text := "累計ループ %d" % carried_loops
-	overlay_label.text = ("タイムクリア" if reason == "time_up" else "ゲームオーバー") + "\n高度 %.0f  ループ %d\n%s\n%s で再開 / %s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"] + rank_text
-	overlay_label.position = Vector2(310, 200)
-	overlay_label.size = Vector2(660, 320)
+	overlay_label.text = ("タイムクリア\n" if reason == "time_up" else "") + "高度 %.0f  ループ %d\n%s\n%s で再開 / %s\n%s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から", rank_text]
+	overlay_label.position = Vector2(350, 240)
+	overlay_label.size = Vector2(580, 248)
+	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	overlay_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	overlay_label.visible = true
 	if fresh_button:
 		fresh_button.visible = true
@@ -1933,6 +1949,8 @@ func _combo_fx(n: int) -> void:
 func _physics_process(delta: float) -> void:
 	dialog_panel.visible = dialog_label.visible
 	gameover_panel.visible = game_over
+	if gameover_banner:
+		gameover_banner.visible = game_over
 	if game_over or transitioning or stone_dialog or waiting_start or paused:
 		return
 	var grounded := player.is_on_floor()
