@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24zi"
+const BUILD_TAG := "2026-12-24zm"
 
 var p = ParamsScript.new()
 
@@ -86,6 +86,9 @@ var dialog_banner: TextureRect
 var dialog_icons: Array[TextureRect] = []
 var gameover_panel: TextureRect
 var gameover_banner: TextureRect
+var gameover_rank_label: Label
+var gameover_hint_label: Label
+var gameover_divider: ColorRect
 var menu_layer: CanvasLayer
 var menu_index := 0
 var menu_buttons: Array = []
@@ -162,7 +165,7 @@ func _ready() -> void:
 	dialog_banner.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	dialog_banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	dialog_banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	dialog_banner.position = Vector2(460, 126)
+	dialog_banner.position = Vector2(460, 158)
 	dialog_banner.size = Vector2(360, 82)
 	dialog_banner.visible = false
 	dialog_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -191,10 +194,10 @@ func _ready() -> void:
 	gpl.add_child(gameover_banner)
 	add_child(gpl)
 	dialog_label = Label.new()
-	dialog_label.position = Vector2(300, 214)
-	dialog_label.size = Vector2(680, 310)
+	dialog_label.position = Vector2(326, 238)
+	dialog_label.size = Vector2(628, 286)
 	dialog_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dialog_label.add_theme_font_size_override("font_size", 24)
+	dialog_label.add_theme_font_size_override("font_size", 20)
 	dialog_label.visible = false
 	var dl := CanvasLayer.new()
 	dl.layer = 2
@@ -236,6 +239,30 @@ func _ready() -> void:
 	# Above the pause panel (layer 1), or the panel hides the pause text.
 	ol.layer = 4
 	ol.add_child(overlay_label)
+	gameover_divider = ColorRect.new()
+	gameover_divider.color = Color(0.72, 0.58, 0.28, 0.45)
+	gameover_divider.position = Vector2(638, 246)
+	gameover_divider.size = Vector2(2, 180)
+	gameover_divider.visible = false
+	gameover_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gameover_rank_label = Label.new()
+	gameover_rank_label.position = Vector2(660, 248)
+	gameover_rank_label.size = Vector2(275, 180)
+	gameover_rank_label.add_theme_font_override("font", SystemFont.new())
+	gameover_rank_label.add_theme_font_size_override("font_size", 18)
+	gameover_rank_label.visible = false
+	gameover_rank_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gameover_hint_label = Label.new()
+	gameover_hint_label.position = Vector2(340, 448)
+	gameover_hint_label.size = Vector2(600, 36)
+	gameover_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gameover_hint_label.add_theme_font_override("font", SystemFont.new())
+	gameover_hint_label.add_theme_font_size_override("font_size", 16)
+	gameover_hint_label.visible = false
+	gameover_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ol.add_child(gameover_divider)
+	ol.add_child(gameover_rank_label)
+	ol.add_child(gameover_hint_label)
 	add_child(ol)
 	menu_layer = CanvasLayer.new()
 	menu_layer.layer = 3
@@ -1062,7 +1089,7 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	var color := Color(0.45, 0.55, 0.85) if is_start else Color(0.30, 0.85, 0.85)
 	var platform_sprite := _make_sprite(size, color, false, "platform-start" if is_start else "platform-goal")
 	platform_sprite.scale = Vector2(s, s)
-	platform_sprite.position = Vector2(0, -12.0 + 37.0 * s)
+	platform_sprite.position = Vector2(0, -12.0 + 23.0 * s)
 	body.add_child(platform_sprite)
 	body.set_meta("jump_mult", 1.0)
 	body.set_meta("is_fixed", true)
@@ -1285,7 +1312,7 @@ func _stone_entry_count() -> int:
 	# 4 height choices + (free accept / refuse / reroll while the free
 	# offer is unresolved) + 3 purchase offers.
 	if shop_phase:
-		return (0 if free_done else 3) + shop_offers.size() + 1
+		return 3 if not free_done else shop_offers.size() + 1
 	return 5  # 4 height choices + close (standard height)
 
 
@@ -1341,41 +1368,37 @@ func _refresh_stone_dialog() -> void:
 			text2 += ("> " if i == swap_index else "  ") + label + "\n"
 		dialog_label.text = text2
 		return
+	if shop_phase and not free_done:
+		var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+		var descs := {"wide": "広い・すべる・6秒", "small": "標準・安定・4秒", "high": "高跳び1.35倍・3秒", "sturdy": "超耐久・ほぼ不壊"}
+		var text := "ボーナスブロック  MP %.1f  (デッキ %d/%d)\n" % [mp, _deck_total(), p.deck_max]
+		text += ("> " if stone_index == 0 else "  ") + "受け取る -> %s（%s）%s\n" % [names3[free_offer], descs[free_offer], " [要交換]" if _deck_total() >= p.deck_max else ""]
+		text += ("> " if stone_index == 1 else "  ") + "受け取らない（ショップへ）\n"
+		text += ("> " if stone_index == 2 else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
+		dialog_label.text = text
+		var lh := float(dialog_label.get_line_height())
+		var ic0: TextureRect = dialog_icons[0]
+		ic0.texture = load("res://assets/blocks/" + free_offer + ".png")
+		ic0.position = Vector2(885.0, dialog_label.position.y + lh + 4.0)
+		ic0.visible = true
+		return
 	if shop_phase:
 		var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 		var descs := {"wide": "広い・すべる・6秒", "small": "標準・安定・4秒", "high": "高跳び1.35倍・3秒", "sturdy": "超耐久・ほぼ不壊"}
 		var text := "ショップ  MP %.1f  (デッキ %d/%d)\n" % [mp, _deck_total(), p.deck_max]
-		var idx := 0
-		if not free_done:
-			text += ("> " if idx == stone_index else "  ") + "無料 -> %s（%s）%s\n" % [names3[free_offer], descs[free_offer], " [要交換]" if _deck_total() >= p.deck_max else ""]
-			idx += 1
-			text += ("> " if idx == stone_index else "  ") + "無料を拒否する\n"
-			idx += 1
-			text += ("> " if idx == stone_index else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
-			idx += 1
 		for i in shop_offers.size():
 			var ok: String = shop_offers[i]
-			text += ("> " if idx + i == stone_index else "  ") + "購入 -> %s (MP%.0f) %s\n" % [names3[ok], p.shop_costs[ok], descs[ok]]
-		text += ("> " if idx + shop_offers.size() == stone_index else "  ") + "閉じる\n"
+			text += ("> " if i == stone_index else "  ") + "%s (MP%.0f) %s\n" % [names3[ok], p.shop_costs[ok], descs[ok]]
+		text += ("> " if shop_offers.size() == stone_index else "  ") + "次へ（ゴール高さ選択）\n"
 		dialog_label.text = text
 		var lh := float(dialog_label.get_line_height())
-		var icon_slot := 0
-		var icon_x := 895.0
-		if not free_done:
-			var ic0: TextureRect = dialog_icons[icon_slot]
-			ic0.texture = load("res://assets/blocks/" + free_offer + ".png")
-			ic0.position = Vector2(icon_x, dialog_label.position.y + lh + 4.0)
-			ic0.visible = true
-			icon_slot += 1
-		var base_line := 1 if free_done else 4
 		for i in shop_offers.size():
-			if icon_slot >= dialog_icons.size():
+			if i >= dialog_icons.size():
 				break
-			var ic: TextureRect = dialog_icons[icon_slot]
+			var ic: TextureRect = dialog_icons[i]
 			ic.texture = load("res://assets/blocks/" + shop_offers[i] + ".png")
-			ic.position = Vector2(icon_x, dialog_label.position.y + float(base_line + i) * lh + 4.0)
+			ic.position = Vector2(885.0, dialog_label.position.y + float(1 + i) * lh + 4.0)
 			ic.visible = true
-			icon_slot += 1
 		return
 	var base := _progression_distance(loop_index + 1)
 	var lines := [
@@ -1436,7 +1459,7 @@ func _stone_choice(n: int) -> void:
 					deck_build[free_offer] += 1
 					free_done = true
 					_log("shop_free", {"offer": free_offer, "mp": mp})
-					stone_index = mini(stone_index, _stone_entry_count() - 1)
+					stone_index = 0
 				else:
 					swap_offer = free_offer
 					swap_free = true
@@ -1446,7 +1469,7 @@ func _stone_choice(n: int) -> void:
 			if entry == 1:
 				free_done = true
 				_log("shop_free_refuse", {"offer": free_offer, "mp": mp})
-				stone_index = mini(stone_index, _stone_entry_count() - 1)
+				stone_index = 0
 				_refresh_stone_dialog()
 				return
 			# Reroll the free offer for MP; always a different kind so
@@ -1464,7 +1487,7 @@ func _stone_choice(n: int) -> void:
 			return
 		# Purchase: pay MP; below the deck max just an addition
 		# confirmation, at the max a swap.
-		var offer: String = shop_offers[entry - (0 if free_done else 3)]
+		var offer: String = shop_offers[entry]
 		if mp < p.shop_costs[offer]:
 			sfx_denied.play()
 			dialog_label.text += "\nMP が足りません"
@@ -1580,16 +1603,21 @@ func _game_over(reason: String) -> void:
 	carried_loops += loop_index
 	sfx_game_over.play()
 	var scores := _save_ranking(total_height - player.position.y)
-	var rank_text := "\nランキング（上位5件）"
+	var rank_text := "【ランキング TOP5】"
 	for i in mini(scores.size(), 5):
-		rank_text += "\n%2d. %6.0f" % [i + 1, scores[i]]
-	var carry_text := "累計ループ %d" % carried_loops
-	overlay_label.text = ("タイムクリア\n" if reason == "time_up" else "") + "高度 %.0f  ループ %d\n%s\n%s で再開 / %s%s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から", rank_text]
-	overlay_label.position = Vector2(340, 232)
-	overlay_label.size = Vector2(600, 286)
-	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rank_text += "\n%2d.  %6.0f" % [i + 1, scores[i]]
+	var header := "【タイムクリア】\n\n" if reason == "time_up" else "【今回の記録】\n\n"
+	overlay_label.text = header + "高度：%.0f\nループ：%d\n累計ループ：%d" % [total_height - player.position.y, loop_index, carried_loops]
+	overlay_label.position = Vector2(355, 256)
+	overlay_label.size = Vector2(265, 175)
+	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	overlay_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	overlay_label.visible = true
+	gameover_rank_label.text = rank_text
+	gameover_rank_label.visible = true
+	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"]
+	gameover_hint_label.visible = true
+	gameover_divider.visible = true
 	if fresh_button:
 		fresh_button.visible = true
 	_log("run_end", {
@@ -1897,7 +1925,7 @@ func _input(event: InputEvent) -> void:
 			# sub-dialogs list theirs.
 			if event.position.x >= 320.0 and event.position.x <= 1140.0:
 				var line_h := dialog_label.get_line_height()
-				var text_line := int((event.position.y - 214.0) / line_h)
+				var text_line := int((event.position.y - 238.0) / line_h)
 				if confirm_offer != "":
 					if text_line >= 1 and text_line <= 2:
 						swap_index = text_line - 1
@@ -2040,6 +2068,12 @@ func _physics_process(delta: float) -> void:
 	gameover_panel.visible = game_over
 	if gameover_banner:
 		gameover_banner.visible = game_over
+	if gameover_divider:
+		gameover_divider.visible = game_over
+	if gameover_rank_label:
+		gameover_rank_label.visible = game_over
+	if gameover_hint_label:
+		gameover_hint_label.visible = game_over
 	if game_over or transitioning or stone_dialog or waiting_start or paused:
 		return
 	var grounded := player.is_on_floor()
