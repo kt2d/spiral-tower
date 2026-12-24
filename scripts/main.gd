@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-23q"
+const BUILD_TAG := "2026-12-24p"
 
 var p = ParamsScript.new()
 
@@ -78,6 +78,14 @@ var swap_index := 0
 var dialog_label: Label
 var overlay_label: Label
 var pause_panel: ColorRect
+var title_rect: TextureRect
+var dialog_panel: TextureRect
+var gameover_panel: TextureRect
+var menu_layer: CanvasLayer
+var menu_index := 0
+var menu_buttons: Array = []
+var menu_help := false
+var deadline_sprite: Sprite2D
 var waiting_start := true
 var paused := false
 var pause_start_msec := 0
@@ -121,11 +129,11 @@ const VIEW_H := 720.0
 
 
 func _ready() -> void:
-	var font := load("res://assets/NotoSansJP-subset.ttf") as Font
+	var font := load("res://assets/spiral_tower_font.fnt") as Font
 	if font:
 		var theme := Theme.new()
 		theme.default_font = font
-		theme.default_font_size = 20
+		theme.default_font_size = 16
 		get_tree().root.theme = theme
 	randomize()
 	_apply_seed_override()
@@ -133,23 +141,91 @@ func _ready() -> void:
 	_build_background()
 	_build_player()
 	_build_hud()
+	dialog_panel = TextureRect.new()
+	dialog_panel.texture = load("res://assets/dialog-panel.png")
+	dialog_panel.position = Vector2(190, 100)
+	dialog_panel.size = Vector2(900, 520)
+	dialog_panel.stretch_mode = TextureRect.STRETCH_SCALE
+	dialog_panel.visible = false
+	dialog_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dpl := CanvasLayer.new()
+	dpl.layer = 1
+	dpl.add_child(dialog_panel)
+	add_child(dpl)
+	gameover_panel = TextureRect.new()
+	gameover_panel.texture = load("res://assets/gameover-panel.png")
+	gameover_panel.position = Vector2(280, 170)
+	gameover_panel.size = Vector2(720, 376)
+	gameover_panel.stretch_mode = TextureRect.STRETCH_SCALE
+	gameover_panel.visible = false
+	gameover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gpl := CanvasLayer.new()
+	gpl.layer = 1
+	gpl.add_child(gameover_panel)
+	add_child(gpl)
 	dialog_label = Label.new()
 	dialog_label.position = Vector2(340, 180)
-	dialog_label.add_theme_font_size_override("font_size", 26)
+	dialog_label.add_theme_font_size_override("font_size", 32)
 	dialog_label.visible = false
 	var dl := CanvasLayer.new()
 	dl.layer = 2
 	dl.add_child(dialog_label)
 	add_child(dl)
+	title_rect = TextureRect.new()
+	title_rect.texture = load("res://assets/title.png")
+	title_rect.size = Vector2(VIEW_W, VIEW_H)
+	title_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	title_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_rect.modulate = Color.WHITE
+	var tl := CanvasLayer.new()
+	tl.layer = 2
+	tl.add_child(title_rect)
+	add_child(tl)
 	overlay_label = Label.new()
-	overlay_label.position = Vector2(300, 110)
-	overlay_label.add_theme_font_size_override("font_size", 28)
-	overlay_label.text = _manual_text() + ("\nJump で開始 (Enter)" if DisplayServer.is_touchscreen_available() else "\nEnter / A ボタンで開始")
+	overlay_label.position = Vector2(310, 200)
+	overlay_label.size = Vector2(660, 320)
+	overlay_label.add_theme_font_override("font", SystemFont.new())
+	overlay_label.add_theme_font_size_override("font_size", 16)
+	overlay_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label_backing(overlay_label)
+	overlay_label.text = _manual_text()
+	overlay_label.visible = false
 	var ol := CanvasLayer.new()
 	# Above the pause panel (layer 1), or the panel hides the pause text.
-	ol.layer = 2
+	ol.layer = 4
 	ol.add_child(overlay_label)
 	add_child(ol)
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 3
+	add_child(menu_layer)
+	var title_label := Label.new()
+	title_label.text = "螺旋の塔"
+	title_label.visible = false
+	title_label.position = Vector2(490, 90)
+	title_label.add_theme_font_size_override("font_size", 16)
+	menu_layer.add_child(title_label)
+	var items := ["START GAME", "DECK SELECT", "RANKING", "OPTIONS"]
+	for i in items.size():
+		var b := Button.new()
+		b.text = items[i]
+		b.position = Vector2(420, 436 + i * 68)
+		b.size = Vector2(440, 52)
+		b.clip_contents = true
+		var menu_font := SystemFont.new()
+		menu_font.font_names = PackedStringArray(["Noto Sans JP", "Sans"])
+		b.add_theme_font_override("font", menu_font)
+		b.add_theme_font_size_override("font_size", 28)
+		b.add_theme_color_override("font_color", Color(0.96, 0.86, 0.60))
+		b.add_theme_color_override("font_shadow_color", Color(0.04, 0.03, 0.02, 1.0))
+		b.add_theme_constant_override("shadow_offset_x", 0)
+		b.add_theme_constant_override("shadow_offset_y", 2)
+		b.add_theme_constant_override("outline_size", 3)
+		b.add_theme_color_override("font_outline_color", Color.BLACK)
+		var idx := i
+		b.pressed.connect(func() -> void: _menu_choose(idx))
+		menu_layer.add_child(b)
+		menu_buttons.append(b)
+	_update_menu()
 	pause_panel = ColorRect.new()
 	pause_panel.color = Color(0.05, 0.05, 0.12, 0.92)
 	pause_panel.position = Vector2(320, 0)
@@ -160,12 +236,72 @@ func _ready() -> void:
 	pl.layer = 1
 	pl.add_child(pause_panel)
 	add_child(pl)
+	deadline_sprite = Sprite2D.new()
+	deadline_sprite.texture = load("res://assets/deadline.png")
+	deadline_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var deadline_mat := CanvasItemMaterial.new()
+	deadline_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	deadline_sprite.material = deadline_mat
+	add_child(deadline_sprite)
 	_build_touch()
 	_build_ghost()
 	_build_sfx()
 	_start_run()
 	_log("session_start", {"board_seed": p.board_seed})
 
+
+func _load_font_safe(path: String) -> Font:
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is Font:
+			return res
+	return null
+
+
+func _hide_title_ui() -> void:
+	waiting_start = false
+	menu_help = false
+	if overlay_label:
+		overlay_label.visible = false
+	if title_rect:
+		title_rect.visible = false
+	if menu_layer:
+		menu_layer.visible = false
+
+
+func _update_menu() -> void:
+	for i in menu_buttons.size():
+		var b: Button = menu_buttons[i]
+		var selected_item := i == menu_index
+		b.modulate = Color(1.0, 0.95, 0.72) if selected_item else Color(0.85, 0.85, 0.92)
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.20, 0.15, 0.07, 0.96) if selected_item else Color(0.08, 0.09, 0.13, 0.90)
+		style.border_color = Color(0.72, 0.58, 0.28)
+		style.set_border_width_all(2 if selected_item else 1)
+		style.set_corner_radius_all(0)
+		b.add_theme_stylebox_override("normal", style)
+		b.add_theme_stylebox_override("hover", style)
+		b.add_theme_stylebox_override("focus", style)
+		b.add_theme_stylebox_override("pressed", style)
+
+func _menu_choose(idx: int) -> void:
+	menu_index = idx
+	_update_menu()
+	match idx:
+		0:
+			_hide_title_ui()
+		1:
+			menu_help = not menu_help
+			overlay_label.visible = menu_help
+		2:
+			menu_help = not menu_help
+			overlay_label.text = "ランキングはゲームオーバー画面に表示されます"
+			overlay_label.visible = menu_help
+		3:
+			bgm_on = not bgm_on
+			if bgm:
+				bgm.stream_paused = not bgm_on
+			menu_buttons[3].text = "OPTIONS  BGM " + ("ON" if bgm_on else "OFF")
 
 func _open_log() -> void:
 	log_file = FileAccess.open("user://playtest.jsonl", FileAccess.WRITE)
@@ -261,6 +397,7 @@ func _build_background() -> void:
 	wall.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	wall.size = Vector2(VIEW_W, VIEW_H)
 	wall.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wall.modulate = Color(0.45, 0.48, 0.55)
 	layer.add_child(wall)
 
 
@@ -322,12 +459,28 @@ func _build_player() -> void:
 	camera.make_current()
 
 
+func _label_backing(label: Label) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.05, 0.09, 0.90)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	label.add_theme_stylebox_override("normal", style)
+	label.add_theme_constant_override("outline_size", 5)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.clip_text = true
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Label.new()
-	hud.position = Vector2(16, 12)
-	hud.add_theme_font_size_override("font_size", 18)
+	hud.position = Vector2(16, 8)
+	hud.size = Vector2(1248, 72)
+	hud.add_theme_font_override("font", SystemFont.new())
+	hud.add_theme_font_size_override("font_size", 16)
+	_label_backing(hud)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
 	# Block selector: three icons bottom-centre, tap/click to select.
@@ -336,22 +489,22 @@ func _build_hud() -> void:
 		var kind: String = kinds[i]
 		var b := Button.new()
 		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
-		b.position = Vector2(495 + i * 110, 560)
+		b.position = Vector2(495 + i * 110, 640)
 		b.size = Vector2(100, 56)
 		b.pressed.connect(func() -> void:
 			if deck.get(kind, 0) > 0:
 				selected = kind
 				_update_hud())
-		b.add_theme_font_size_override("font_size", 19)
+		b.add_theme_font_size_override("font_size", 16)
 		layer.add_child(b)
 		selector_buttons[kind] = b
 		var icon := TextureRect.new()
 		icon.texture = load("res://assets/blocks/" + kind + ".png")
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
-		var icon_size: Vector2 = p.block_defs[kind].size * 0.625
+		var icon_size: Vector2 = p.block_defs[kind].size * minf(0.625, 80.0 / p.block_defs[kind].size.x)
 		icon.position = Vector2(495 + i * 110 + (100.0 - icon_size.x) * 0.5,
-				560 + 34 + (20.0 - icon_size.y) * 0.5)
+				640 + 34 + (20.0 - icon_size.y) * 0.5)
 		icon.size = icon_size
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(icon)
@@ -360,10 +513,10 @@ func _build_hud() -> void:
 		# subset font, so size + outline carries the emphasis.
 		var count := Label.new()
 		count.text = "x0"
-		count.position = Vector2(495 + i * 110 + 52, 556)
+		count.position = Vector2(495 + i * 110 + 58, 632)
 		count.size = Vector2(48, 40)
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		count.add_theme_font_size_override("font_size", 34)
+		count.add_theme_font_size_override("font_size", 32)
 		count.add_theme_constant_override("outline_size", 8)
 		count.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -673,8 +826,7 @@ func _build_touch() -> void:
 	_touch_button("Jump", Vector2(1125, 585),
 		func() -> void:
 			if waiting_start:
-				waiting_start = false
-				overlay_label.visible = false
+				_hide_title_ui()
 				jump_held_prev = true
 			elif game_over:
 				_start_run()
@@ -717,8 +869,7 @@ func _build_touch() -> void:
 	_touch_button("||", Vector2(1210, 70),
 		func() -> void:
 			if waiting_start:
-				waiting_start = false
-				overlay_label.visible = false
+				_hide_title_ui()
 			elif game_over:
 				_start_run()
 			elif not stone_dialog and not transitioning:
@@ -1315,11 +1466,13 @@ func _game_over(reason: String) -> void:
 	carried_loops += loop_index
 	sfx_game_over.play()
 	var scores := _save_ranking(total_height - player.position.y)
-	var rank_text := "\nランキング\n"
-	for i in scores.size():
-		rank_text += "%d. %.0f\n" % [i + 1, scores[i]]
+	var rank_text := "\nランキング（上位5件）"
+	for i in mini(scores.size(), 5):
+		rank_text += "\n%2d. %6.0f" % [i + 1, scores[i]]
 	var carry_text := "累計ループ %d" % carried_loops
 	overlay_label.text = ("タイムクリア" if reason == "time_up" else "ゲームオーバー") + "\n高度 %.0f  ループ %d\n%s\n%s で再開 / %s" % [total_height - player.position.y, loop_index, carry_text, "Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"] + rank_text
+	overlay_label.position = Vector2(310, 200)
+	overlay_label.size = Vector2(660, 320)
 	overlay_label.visible = true
 	if fresh_button:
 		fresh_button.visible = true
@@ -1357,9 +1510,10 @@ func _update_hud(note: String = "") -> void:
 		p.tower_rise_max)
 	hud.text += "   Time: %.0fs" % run_time_left
 	hud.text += "   Deadline: %.0fs" % maxf((kill_y - player.position.y) / rise, 0.0)
-	hud.text += "   Slider move, Jump, Tap place, Flick select" if _is_touch() else "   Move A/D, Jump Space, Click place, R デッキ回復"
 	if hud_note != "":
-		hud.text += "\n" + hud_note
+		hud.text += "   " + hud_note.left(48)
+	else:
+		hud.text += "   Slider/Jump/Tap/Flick" if _is_touch() else "   A/D Move, Space Jump, Click Place, R Recovery"
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
 		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
@@ -1372,8 +1526,8 @@ func _update_hud(note: String = "") -> void:
 		b.add_theme_stylebox_override("normal", style)
 		var count: Label = selector_counts.get(kind)
 		if count:
-			count.text = "x%d" % deck[kind]
-			count.modulate = Color(1, 0.45, 0.45) if deck[kind] <= 0 else Color(1, 1, 1)
+			count.text = "x%d" % deck.get(kind, 0)
+			count.modulate = Color(1, 0.45, 0.45) if deck.get(kind, 0) <= 0 else Color(1, 1, 1)
 
 
 func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
@@ -1464,6 +1618,17 @@ func _input(event: InputEvent) -> void:
 			return
 		if paused:
 			return
+		if waiting_start:
+			match event.keycode:
+				KEY_UP, KEY_W:
+					menu_index = (menu_index + 3) % 4
+					_update_menu()
+				KEY_DOWN, KEY_S:
+					menu_index = (menu_index + 1) % 4
+					_update_menu()
+				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+					_menu_choose(menu_index)
+			return
 		if stone_dialog:
 			if event.keycode == KEY_ESCAPE:
 				if swap_offer != "" or confirm_offer != "":
@@ -1511,8 +1676,7 @@ func _input(event: InputEvent) -> void:
 					_fresh_start()
 			KEY_ENTER, KEY_KP_ENTER:
 				if waiting_start:
-					waiting_start = false
-					overlay_label.visible = false
+					_hide_title_ui()
 				elif game_over:
 					_start_run()
 		_update_hud()
@@ -1559,8 +1723,7 @@ func _input(event: InputEvent) -> void:
 						_stone_choice(2)  # close stone: standard height
 			return
 		if waiting_start and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
-			waiting_start = false
-			overlay_label.visible = false
+			_hide_title_ui()
 			jump_held_prev = true
 			return
 		if game_over and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_B,
@@ -1665,8 +1828,7 @@ func _input(event: InputEvent) -> void:
 			touch_consumed[event.index] = true
 			if in_jump_zone:
 				if waiting_start:
-					waiting_start = false
-					overlay_label.visible = false
+					_hide_title_ui()
 					jump_held_prev = true
 				elif game_over:
 					_start_run()
@@ -1732,7 +1894,7 @@ func _combo_fx(n: int) -> void:
 		tw.chain().tween_callback(spark.queue_free)
 	var label := Label.new()
 	label.text = "%d COMBO" % n
-	label.add_theme_font_size_override("font_size", 22 + mini(n, 10) * 3)
+	label.add_theme_font_size_override("font_size", 32)
 	label.add_theme_color_override("font_color", Color.from_hsv(fmod(0.08 + n * 0.06, 1.0), 0.7, 1.0))
 	label.position = player.position + Vector2(-50, -90)
 	add_child(label)
@@ -1745,6 +1907,8 @@ func _combo_fx(n: int) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	dialog_panel.visible = dialog_label.visible
+	gameover_panel.visible = game_over
 	if game_over or transitioning or stone_dialog or waiting_start or paused:
 		return
 	var grounded := player.is_on_floor()
@@ -1970,8 +2134,8 @@ func _animate_player(delta: float, grounded: bool) -> void:
 
 func _draw() -> void:
 	# Deadline line (drawn where it actually kills) and target marker.
-	draw_line(Vector2(-640, kill_y), Vector2(640, kill_y),
-		Color(0.9, 0.3, 0.3, 0.7), 3.0)
+	if deadline_sprite:
+		deadline_sprite.position = Vector2(0, kill_y + 48)
 	if is_instance_valid(target_platform):
 		var t := target_platform.position
 		draw_line(Vector2(-640, t.y), Vector2(640, t.y),

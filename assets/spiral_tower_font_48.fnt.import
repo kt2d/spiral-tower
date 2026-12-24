@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://byw8q644hh6e5"
+path="res://.godot/imported/spiral_tower_font_48.fnt-3e7d3417258c5761ff6db98a850e9b96.fontdata"
+
+[deps]
+
+source_file="res://assets/spiral_tower_font_48.fnt"
+dest_files=["res://.godot/imported/spiral_tower_font_48.fnt-3e7d3417258c5761ff6db98a850e9b96.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2
