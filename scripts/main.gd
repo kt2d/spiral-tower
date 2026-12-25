@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25s"
+const BUILD_TAG := "2026-12-25u"
 
 var p = ParamsScript.new()
 
@@ -114,6 +114,9 @@ var name_slot_highlights: Array = []
 var ranking_layer: CanvasLayer
 var ranking_open := false
 var ranking_list_label: Label
+var ranking_rank_labels: Array = []
+var ranking_name_labels: Array = []
+var ranking_score_labels: Array = []
 var menu_buttons: Array = []
 var menu_help := false
 var deadline_sprite: Sprite2D
@@ -334,9 +337,10 @@ func _ready() -> void:
 		icon.texture = load("res://assets/blocks/" + key + ".png")
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.position = Vector2(400, 244 + i * 64)
-		icon.size = Vector2(92, 32)
+		icon.stretch_mode = TextureRect.STRETCH_SCALE
+		var bsize: Vector2 = p.block_defs[key].size
+		icon.size = bsize
+		icon.position = Vector2(450.0 - bsize.x * 0.5, float(238 + i * 64) + (44.0 - bsize.y) * 0.5)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		deck_select_layer.add_child(icon)
 		var lbl := Label.new()
@@ -419,18 +423,50 @@ func _ready() -> void:
 	add_child(name_entry_layer)
 	ranking_layer = CanvasLayer.new()
 	ranking_layer.layer = 5
-	ranking_layer.add_child(_make_modal_panel(Vector2(430, 125), Vector2(420, 470)))
-	ranking_list_label = Label.new()
-	ranking_list_label.position = Vector2(430, 196)
-	ranking_list_label.size = Vector2(420, 320)
-	ranking_list_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ranking_list_label.add_theme_font_size_override("font_size", 20)
-	ranking_list_label.add_theme_font_override("font", SystemFont.new())
-	ranking_layer.add_child(ranking_list_label)
+	ranking_layer.add_child(_make_modal_panel(Vector2(430, 110), Vector2(420, 500)))
+	var r_title := Label.new()
+	r_title.text = "【ランキング TOP10】"
+	r_title.position = Vector2(430, 134)
+	r_title.size = Vector2(420, 32)
+	r_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	r_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	r_title.add_theme_font_override("font", SystemFont.new())
+	r_title.add_theme_font_size_override("font_size", 20)
+	ranking_layer.add_child(r_title)
+	var r_font := SystemFont.new()
+	for i in 10:
+		var ry := 180 + i * 33
+		var lb_rank := Label.new()
+		lb_rank.position = Vector2(475, ry)
+		lb_rank.size = Vector2(52, 28)
+		lb_rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lb_rank.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lb_rank.add_theme_font_override("font", r_font)
+		lb_rank.add_theme_font_size_override("font_size", 19)
+		ranking_layer.add_child(lb_rank)
+		ranking_rank_labels.append(lb_rank)
+		var lb_name := Label.new()
+		lb_name.position = Vector2(545, ry)
+		lb_name.size = Vector2(96, 28)
+		lb_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lb_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lb_name.add_theme_font_override("font", r_font)
+		lb_name.add_theme_font_size_override("font_size", 19)
+		ranking_layer.add_child(lb_name)
+		ranking_name_labels.append(lb_name)
+		var lb_score := Label.new()
+		lb_score.position = Vector2(660, ry)
+		lb_score.size = Vector2(128, 28)
+		lb_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lb_score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lb_score.add_theme_font_override("font", r_font)
+		lb_score.add_theme_font_size_override("font_size", 19)
+		ranking_layer.add_child(lb_score)
+		ranking_score_labels.append(lb_score)
 	var rc := Button.new()
 	rc.text = "閉じる"
-	rc.position = Vector2(550, 532)
-	rc.size = Vector2(180, 42)
+	rc.position = Vector2(550, 540)
+	rc.size = Vector2(180, 44)
 	rc.pressed.connect(_close_ranking_panel)
 	ranking_layer.add_child(rc)
 	ranking_layer.visible = false
@@ -1964,8 +2000,17 @@ func _open_ranking_panel() -> void:
 	menu_help = false
 	if overlay_label:
 		overlay_label.visible = false
-	if ranking_list_label:
-		ranking_list_label.text = _format_ranking_text(_load_ranking(), 10, "【ランキング TOP10】")
+	var entries := _load_ranking()
+	for i in 10:
+		if i < entries.size():
+			var e: Dictionary = entries[i]
+			ranking_rank_labels[i].text = "%d." % (i + 1)
+			ranking_name_labels[i].text = str(e.get("name", "---"))
+			ranking_score_labels[i].text = "%.0f" % float(e.get("score", 0.0))
+		else:
+			ranking_rank_labels[i].text = ""
+			ranking_name_labels[i].text = ""
+			ranking_score_labels[i].text = ""
 	if ranking_layer:
 		ranking_layer.visible = true
 
