@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25w"
+const BUILD_TAG := "2026-12-25z"
 
 var p = ParamsScript.new()
 
@@ -340,7 +340,7 @@ func _ready() -> void:
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
 		var bsize: Vector2 = p.block_defs[key].size
 		icon.size = bsize
-		icon.position = Vector2(478.0 - bsize.x * 0.5, float(214 + i * 70) + 26.0)
+		icon.position = Vector2(478.0 - bsize.x * 0.5, float(214 + i * 70) + 34.0)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		deck_select_layer.add_child(icon)
 		var lbl := Label.new()
@@ -1565,8 +1565,7 @@ func _place_block(at: Vector2) -> void:
 	_log("block_placed", {"kind": selected, "x": at.x, "y": at.y,
 		"remaining": deck.duplicate()})
 	if deck.wide + deck.small + deck.high + deck.sturdy == 0:
-		overlay_label.text = "ブロックがなくなりました\n%s でデッキ回復（次ループが短くなります）" % ("デッキ回復" if _is_touch() else "R")
-		overlay_label.visible = true
+		_show_floating_notice(at, "ブロックがなくなりました %s でデッキ回復" % ("デッキ回復" if _is_touch() else "R"))
 		_update_hud("Deck empty. Press %s to reset (next loop gets shorter)." % ("デッキ回復" if _is_touch() else "R"))
 		return
 	_update_hud()
@@ -1669,6 +1668,8 @@ func _open_stone_dialog() -> void:
 
 
 func _refresh_stone_dialog() -> void:
+	if overlay_label:
+		overlay_label.visible = false
 	for ic in dialog_icons:
 		ic.visible = false
 	if dialog_banner:
@@ -1705,7 +1706,7 @@ func _refresh_stone_dialog() -> void:
 		var lh := float(dialog_label.get_line_height())
 		var ic0: TextureRect = dialog_icons[0]
 		ic0.texture = load("res://assets/blocks/" + free_offer + ".png")
-		ic0.position = Vector2(885.0, dialog_label.position.y + lh + 4.0)
+		ic0.position = Vector2(885.0, dialog_label.position.y + maxf(lh, 32.0) + 4.0)
 		ic0.visible = true
 		return
 	if shop_phase:
