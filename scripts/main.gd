@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25o"
+const BUILD_TAG := "2026-12-25q"
 
 var p = ParamsScript.new()
 
@@ -338,43 +338,45 @@ func _ready() -> void:
 		var key: String = DECK_EDIT_KEYS[i]
 		var lbl := Label.new()
 		lbl.text = names[key]
-		lbl.position = Vector2(400, 200 + i * 90)
+		lbl.position = Vector2(464, 194 + i * 86)
 		lbl.size = Vector2(160, 48)
 		deck_select_layer.add_child(lbl)
 		var minus := Button.new()
 		minus.text = "-"
-		minus.position = Vector2(580, 200 + i * 90)
-		minus.size = Vector2(56, 48)
+		minus.position = Vector2(744, 194 + i * 86)
+		minus.size = Vector2(44, 44)
 		var idx := i
 		minus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], -1))
 		deck_select_layer.add_child(minus)
 		var cnt := Label.new()
-		cnt.position = Vector2(650, 200 + i * 90)
-		cnt.size = Vector2(60, 48)
+		cnt.position = Vector2(796, 194 + i * 86)
+		cnt.size = Vector2(56, 44)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		deck_select_layer.add_child(cnt)
 		deck_row_count_labels.append(cnt)
 		var plus := Button.new()
 		plus.text = "+"
-		plus.position = Vector2(720, 200 + i * 90)
-		plus.size = Vector2(56, 48)
+		plus.position = Vector2(860, 194 + i * 86)
+		plus.size = Vector2(44, 44)
 		plus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], 1))
 		deck_select_layer.add_child(plus)
 		deck_preset_buttons.append(plus)
 	deck_total_label = Label.new()
-	deck_total_label.position = Vector2(500, 480)
-	deck_total_label.size = Vector2(300, 40)
+	deck_total_label.position = Vector2(310, 456)
+	deck_total_label.size = Vector2(660, 36)
+	deck_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	deck_total_label.add_theme_font_override("font", SystemFont.new())
 	deck_select_layer.add_child(deck_total_label)
 	var ok := Button.new()
 	ok.text = "決定"
-	ok.position = Vector2(500, 540)
-	ok.size = Vector2(120, 48)
+	ok.position = Vector2(420, 536)
+	ok.size = Vector2(180, 48)
 	ok.pressed.connect(_confirm_deck_select)
 	deck_select_layer.add_child(ok)
 	var cancel := Button.new()
 	cancel.text = "閉じる"
-	cancel.position = Vector2(660, 540)
-	cancel.size = Vector2(120, 48)
+	cancel.position = Vector2(680, 536)
+	cancel.size = Vector2(180, 48)
 	cancel.pressed.connect(_close_deck_select)
 	deck_select_layer.add_child(cancel)
 	deck_select_layer.visible = false
@@ -424,6 +426,7 @@ func _ready() -> void:
 	ranking_list_label.size = Vector2(560, 380)
 	ranking_list_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ranking_list_label.add_theme_font_size_override("font_size", 20)
+	ranking_list_label.add_theme_font_override("font", SystemFont.new())
 	ranking_layer.add_child(ranking_list_label)
 	var rc := Button.new()
 	rc.text = "閉じる"
@@ -2155,6 +2158,9 @@ func _input(event: InputEvent) -> void:
 				_return_to_title_from_pause()
 			return
 		if waiting_start:
+			if ranking_open and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				_close_ranking_panel()
+				return
 			if deck_select_open:
 				match event.keycode:
 					KEY_UP, KEY_W:
