@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25q"
+const BUILD_TAG := "2026-12-25r"
 
 var p = ParamsScript.new()
 
@@ -326,13 +326,7 @@ func _ready() -> void:
 	_update_menu()
 	deck_select_layer = CanvasLayer.new()
 	deck_select_layer.layer = 5
-	var dp := TextureRect.new()
-	dp.texture = load("res://assets/pause-panel.png")
-	dp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	dp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	dp.position = Vector2(290, 90)
-	dp.size = Vector2(700, 540)
-	deck_select_layer.add_child(dp)
+	deck_select_layer.add_child(_make_modal_panel(Vector2(290, 70), Vector2(700, 580)))
 	var names := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 	for i in DECK_EDIT_KEYS.size():
 		var key: String = DECK_EDIT_KEYS[i]
@@ -369,13 +363,13 @@ func _ready() -> void:
 	deck_select_layer.add_child(deck_total_label)
 	var ok := Button.new()
 	ok.text = "決定"
-	ok.position = Vector2(420, 536)
+	ok.position = Vector2(420, 566)
 	ok.size = Vector2(180, 48)
 	ok.pressed.connect(_confirm_deck_select)
 	deck_select_layer.add_child(ok)
 	var cancel := Button.new()
 	cancel.text = "閉じる"
-	cancel.position = Vector2(680, 536)
+	cancel.position = Vector2(680, 566)
 	cancel.size = Vector2(180, 48)
 	cancel.pressed.connect(_close_deck_select)
 	deck_select_layer.add_child(cancel)
@@ -414,16 +408,10 @@ func _ready() -> void:
 	add_child(name_entry_layer)
 	ranking_layer = CanvasLayer.new()
 	ranking_layer.layer = 5
-	var rp := TextureRect.new()
-	rp.texture = load("res://assets/pause-panel.png")
-	rp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	rp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	rp.position = Vector2(340, 80)
-	rp.size = Vector2(600, 560)
-	ranking_layer.add_child(rp)
+	ranking_layer.add_child(_make_modal_panel(Vector2(340, 70), Vector2(600, 580)))
 	ranking_list_label = Label.new()
-	ranking_list_label.position = Vector2(360, 160)
-	ranking_list_label.size = Vector2(560, 380)
+	ranking_list_label.position = Vector2(360, 148)
+	ranking_list_label.size = Vector2(560, 390)
 	ranking_list_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ranking_list_label.add_theme_font_size_override("font_size", 20)
 	ranking_list_label.add_theme_font_override("font", SystemFont.new())
@@ -574,6 +562,19 @@ func _menu_choose(idx: int) -> void:
 
 func _draft_total() -> int:
 	return int(custom_deck_draft.get("wide", 0)) + int(custom_deck_draft.get("small", 0)) + int(custom_deck_draft.get("high", 0))
+
+
+func _make_modal_panel(pos: Vector2, sz: Vector2) -> Panel:
+	var panel := Panel.new()
+	panel.position = pos
+	panel.size = sz
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.11, 0.15, 0.20, 0.96)
+	st.border_color = Color(0.76, 0.62, 0.34, 1.0)
+	st.set_border_width_all(3)
+	st.set_corner_radius_all(6)
+	panel.add_theme_stylebox_override("panel", st)
+	return panel
 
 
 func _open_deck_select() -> void:
