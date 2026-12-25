@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25z"
+const BUILD_TAG := "2026-12-25za"
 
 var p = ParamsScript.new()
 
@@ -502,6 +502,7 @@ func _ready() -> void:
 	pl.add_child(pause_banner)
 	pause_title_button = Button.new()
 	pause_title_button.text = "タイトルへ"
+	pause_title_button.add_theme_font_override("font", SystemFont.new())
 	pause_title_button.position = Vector2(540, 500)
 	pause_title_button.size = Vector2(200, 48)
 	pause_title_button.visible = false
