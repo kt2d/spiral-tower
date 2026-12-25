@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25n"
+const BUILD_TAG := "2026-12-25o"
 
 var p = ParamsScript.new()
 
@@ -330,8 +330,8 @@ func _ready() -> void:
 	dp.texture = load("res://assets/pause-panel.png")
 	dp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	dp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	dp.position = Vector2(280, 110)
-	dp.size = Vector2(720, 500)
+	dp.position = Vector2(290, 90)
+	dp.size = Vector2(700, 540)
 	deck_select_layer.add_child(dp)
 	var names := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 	for i in DECK_EDIT_KEYS.size():
@@ -416,19 +416,19 @@ func _ready() -> void:
 	rp.texture = load("res://assets/pause-panel.png")
 	rp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	rp.position = Vector2(310, 100)
-	rp.size = Vector2(660, 520)
+	rp.position = Vector2(340, 80)
+	rp.size = Vector2(600, 560)
 	ranking_layer.add_child(rp)
 	ranking_list_label = Label.new()
-	ranking_list_label.position = Vector2(350, 148)
-	ranking_list_label.size = Vector2(580, 380)
+	ranking_list_label.position = Vector2(360, 160)
+	ranking_list_label.size = Vector2(560, 380)
 	ranking_list_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ranking_list_label.add_theme_font_size_override("font_size", 20)
 	ranking_layer.add_child(ranking_list_label)
 	var rc := Button.new()
 	rc.text = "閉じる"
-	rc.position = Vector2(540, 548)
-	rc.size = Vector2(200, 46)
+	rc.position = Vector2(540, 566)
+	rc.size = Vector2(200, 48)
 	rc.pressed.connect(_close_ranking_panel)
 	ranking_layer.add_child(rc)
 	ranking_layer.visible = false
@@ -574,6 +574,8 @@ func _draft_total() -> int:
 
 
 func _open_deck_select() -> void:
+	if menu_layer:
+		menu_layer.visible = false
 	deck_select_open = true
 	menu_help = false
 	if overlay_label:
@@ -587,6 +589,8 @@ func _open_deck_select() -> void:
 
 
 func _close_deck_select() -> void:
+	if waiting_start and menu_layer:
+		menu_layer.visible = true
 	deck_select_open = false
 	if deck_select_layer:
 		deck_select_layer.visible = false
@@ -630,7 +634,7 @@ func _update_deck_select_ui() -> void:
 		if i < deck_row_highlight_panels.size():
 			deck_row_highlight_panels[i].visible = (i == deck_select_index)
 	if deck_total_label:
-		deck_total_label.text = "合計: %d / %d" % [_draft_total(), p.deck_total]
+		deck_total_label.text = "TOTAL: %d / %d" % [_draft_total(), p.deck_total]
 
 
 func _open_log() -> void:
@@ -1939,6 +1943,8 @@ func _confirm_name_entry() -> void:
 
 
 func _open_ranking_panel() -> void:
+	if menu_layer:
+		menu_layer.visible = false
 	ranking_open = true
 	menu_help = false
 	if overlay_label:
@@ -1950,6 +1956,8 @@ func _open_ranking_panel() -> void:
 
 
 func _close_ranking_panel() -> void:
+	if waiting_start and menu_layer:
+		menu_layer.visible = true
 	ranking_open = false
 	if ranking_layer:
 		ranking_layer.visible = false
