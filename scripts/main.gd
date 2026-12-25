@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25c"
+const BUILD_TAG := "2026-12-25n"
 
 var p = ParamsScript.new()
 
@@ -79,6 +79,7 @@ var dialog_label: Label
 var overlay_label: Label
 var pause_dim: ColorRect
 var pause_panel: TextureRect
+var pause_title_button: Button
 var pause_banner: TextureRect
 var title_rect: TextureRect
 var dialog_panel: TextureRect
@@ -91,6 +92,28 @@ var gameover_hint_label: Label
 var gameover_divider: ColorRect
 var menu_layer: CanvasLayer
 var menu_index := 0
+var deck_select_layer: CanvasLayer
+var deck_select_open := false
+var deck_select_index := 0
+var custom_deck_build := {}
+var custom_deck_draft := {}
+var deck_row_count_labels: Array = []
+var deck_row_highlight_panels: Array = []
+var deck_total_label: Label
+const DECK_EDIT_KEYS := ["wide", "small", "high"]
+var deck_preset_buttons: Array = []
+const RANK_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
+var last_rank_name := "AAA"
+var last_rank_index := -1
+var name_entry_open := false
+var name_entry_layer: CanvasLayer
+var name_entry_slot := 0
+var name_entry_chars := [0, 0, 0]
+var name_slot_labels: Array = []
+var name_slot_highlights: Array = []
+var ranking_layer: CanvasLayer
+var ranking_open := false
+var ranking_list_label: Label
 var menu_buttons: Array = []
 var menu_help := false
 var deadline_sprite: Sprite2D
@@ -301,6 +324,115 @@ func _ready() -> void:
 		menu_layer.add_child(b)
 		menu_buttons.append(b)
 	_update_menu()
+	deck_select_layer = CanvasLayer.new()
+	deck_select_layer.layer = 5
+	var dp := TextureRect.new()
+	dp.texture = load("res://assets/pause-panel.png")
+	dp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dp.position = Vector2(280, 110)
+	dp.size = Vector2(720, 500)
+	deck_select_layer.add_child(dp)
+	var names := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+	for i in DECK_EDIT_KEYS.size():
+		var key: String = DECK_EDIT_KEYS[i]
+		var lbl := Label.new()
+		lbl.text = names[key]
+		lbl.position = Vector2(400, 200 + i * 90)
+		lbl.size = Vector2(160, 48)
+		deck_select_layer.add_child(lbl)
+		var minus := Button.new()
+		minus.text = "-"
+		minus.position = Vector2(580, 200 + i * 90)
+		minus.size = Vector2(56, 48)
+		var idx := i
+		minus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], -1))
+		deck_select_layer.add_child(minus)
+		var cnt := Label.new()
+		cnt.position = Vector2(650, 200 + i * 90)
+		cnt.size = Vector2(60, 48)
+		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		deck_select_layer.add_child(cnt)
+		deck_row_count_labels.append(cnt)
+		var plus := Button.new()
+		plus.text = "+"
+		plus.position = Vector2(720, 200 + i * 90)
+		plus.size = Vector2(56, 48)
+		plus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], 1))
+		deck_select_layer.add_child(plus)
+		deck_preset_buttons.append(plus)
+	deck_total_label = Label.new()
+	deck_total_label.position = Vector2(500, 480)
+	deck_total_label.size = Vector2(300, 40)
+	deck_select_layer.add_child(deck_total_label)
+	var ok := Button.new()
+	ok.text = "決定"
+	ok.position = Vector2(500, 540)
+	ok.size = Vector2(120, 48)
+	ok.pressed.connect(_confirm_deck_select)
+	deck_select_layer.add_child(ok)
+	var cancel := Button.new()
+	cancel.text = "閉じる"
+	cancel.position = Vector2(660, 540)
+	cancel.size = Vector2(120, 48)
+	cancel.pressed.connect(_close_deck_select)
+	deck_select_layer.add_child(cancel)
+	deck_select_layer.visible = false
+	add_child(deck_select_layer)
+	name_entry_layer = CanvasLayer.new()
+	name_entry_layer.layer = 6
+	for i in 3:
+		var up := Button.new()
+		up.text = "▲"
+		up.position = Vector2(540 + i * 72, 566)
+		up.size = Vector2(54, 20)
+		var idx := i
+		up.pressed.connect(func() -> void: _cycle_name_slot(idx, 1))
+		name_entry_layer.add_child(up)
+		var lbl := Label.new()
+		lbl.position = Vector2(540 + i * 72, 586)
+		lbl.size = Vector2(54, 32)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 22)
+		name_entry_layer.add_child(lbl)
+		name_slot_labels.append(lbl)
+		var dn := Button.new()
+		dn.text = "▼"
+		dn.position = Vector2(540 + i * 72, 618)
+		dn.size = Vector2(54, 20)
+		dn.pressed.connect(func() -> void: _cycle_name_slot(idx, -1))
+		name_entry_layer.add_child(dn)
+	var reg := Button.new()
+	reg.text = "登録"
+	reg.position = Vector2(772, 580)
+	reg.size = Vector2(108, 44)
+	reg.pressed.connect(_confirm_name_entry)
+	name_entry_layer.add_child(reg)
+	name_entry_layer.visible = false
+	add_child(name_entry_layer)
+	ranking_layer = CanvasLayer.new()
+	ranking_layer.layer = 5
+	var rp := TextureRect.new()
+	rp.texture = load("res://assets/pause-panel.png")
+	rp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rp.position = Vector2(310, 100)
+	rp.size = Vector2(660, 520)
+	ranking_layer.add_child(rp)
+	ranking_list_label = Label.new()
+	ranking_list_label.position = Vector2(350, 148)
+	ranking_list_label.size = Vector2(580, 380)
+	ranking_list_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ranking_list_label.add_theme_font_size_override("font_size", 20)
+	ranking_layer.add_child(ranking_list_label)
+	var rc := Button.new()
+	rc.text = "閉じる"
+	rc.position = Vector2(540, 548)
+	rc.size = Vector2(200, 46)
+	rc.pressed.connect(_close_ranking_panel)
+	ranking_layer.add_child(rc)
+	ranking_layer.visible = false
+	add_child(ranking_layer)
 	pause_dim = ColorRect.new()
 	pause_dim.color = Color(0.03, 0.04, 0.08, 0.65)
 	pause_dim.size = Vector2(VIEW_W, VIEW_H)
@@ -329,6 +461,13 @@ func _ready() -> void:
 	pl.add_child(pause_dim)
 	pl.add_child(pause_panel)
 	pl.add_child(pause_banner)
+	pause_title_button = Button.new()
+	pause_title_button.text = "タイトルへ"
+	pause_title_button.position = Vector2(540, 500)
+	pause_title_button.size = Vector2(200, 48)
+	pause_title_button.visible = false
+	pause_title_button.pressed.connect(_return_to_title_from_pause)
+	pl.add_child(pause_title_button)
 	add_child(pl)
 	deadline_sprite = Sprite2D.new()
 	deadline_sprite.texture = load("res://assets/deadline.png")
@@ -364,6 +503,41 @@ func _hide_title_ui() -> void:
 		menu_layer.visible = false
 
 
+func _show_title_ui() -> void:
+	waiting_start = true
+	menu_help = false
+	menu_index = 0
+	if overlay_label:
+		overlay_label.visible = false
+	if gameover_panel:
+		gameover_panel.visible = false
+	if gameover_banner:
+		gameover_banner.visible = false
+	if gameover_rank_label:
+		gameover_rank_label.visible = false
+	if gameover_hint_label:
+		gameover_hint_label.visible = false
+	if gameover_divider:
+		gameover_divider.visible = false
+	if fresh_button:
+		fresh_button.visible = false
+	if pause_dim:
+		pause_dim.visible = false
+	if pause_panel:
+		pause_panel.visible = false
+	if pause_banner:
+		pause_banner.visible = false
+	if pause_title_button:
+		pause_title_button.visible = false
+	if title_rect:
+		title_rect.visible = true
+	if menu_layer:
+		menu_layer.visible = true
+	if bgm:
+		bgm.stream_paused = not bgm_on
+	_update_menu()
+
+
 func _update_menu() -> void:
 	for i in menu_buttons.size():
 		var b: Button = menu_buttons[i]
@@ -386,17 +560,78 @@ func _menu_choose(idx: int) -> void:
 		0:
 			_hide_title_ui()
 		1:
-			menu_help = not menu_help
-			overlay_label.visible = menu_help
+			_open_deck_select()
 		2:
-			menu_help = not menu_help
-			overlay_label.text = "ランキングはゲームオーバー画面に表示されます"
-			overlay_label.visible = menu_help
+			_open_ranking_panel()
 		3:
 			bgm_on = not bgm_on
 			if bgm:
 				bgm.stream_paused = not bgm_on
 			menu_buttons[3].text = "OPTIONS  BGM " + ("ON" if bgm_on else "OFF")
+
+func _draft_total() -> int:
+	return int(custom_deck_draft.get("wide", 0)) + int(custom_deck_draft.get("small", 0)) + int(custom_deck_draft.get("high", 0))
+
+
+func _open_deck_select() -> void:
+	deck_select_open = true
+	menu_help = false
+	if overlay_label:
+		overlay_label.visible = false
+	var base: Dictionary = custom_deck_build if not custom_deck_build.is_empty() else (deck_build if not deck_build.is_empty() else _random_deck())
+	custom_deck_draft = {"wide": int(base.get("wide", 0)), "small": int(base.get("small", 0)), "high": int(base.get("high", 0)), "sturdy": 0}
+	deck_select_index = 0
+	if deck_select_layer:
+		deck_select_layer.visible = true
+	_update_deck_select_ui()
+
+
+func _close_deck_select() -> void:
+	deck_select_open = false
+	if deck_select_layer:
+		deck_select_layer.visible = false
+
+
+func _adjust_deck_draft(kind: String, delta: int) -> void:
+	var cur := int(custom_deck_draft.get(kind, 0))
+	var total := _draft_total()
+	if delta > 0:
+		if total >= p.deck_total:
+			return
+		custom_deck_draft[kind] = cur + 1
+	elif delta < 0:
+		if cur <= 0 or total <= 1:
+			return
+		custom_deck_draft[kind] = cur - 1
+	_update_deck_select_ui()
+
+
+func _randomize_deck_draft() -> void:
+	var r: Dictionary = _random_deck()
+	custom_deck_draft = {"wide": int(r.get("wide", 0)), "small": int(r.get("small", 0)), "high": int(r.get("high", 0)), "sturdy": 0}
+	_update_deck_select_ui()
+
+
+func _confirm_deck_select() -> void:
+	custom_deck_draft["sturdy"] = 0
+	custom_deck_build = custom_deck_draft.duplicate()
+	deck_build = custom_deck_build.duplicate()
+	deck = deck_build.duplicate()
+	_log("deck_custom_confirm", {"deck_build": deck_build.duplicate()})
+	_update_hud()
+	_close_deck_select()
+
+
+func _update_deck_select_ui() -> void:
+	for i in DECK_EDIT_KEYS.size():
+		var kind: String = DECK_EDIT_KEYS[i]
+		if i < deck_row_count_labels.size():
+			deck_row_count_labels[i].text = str(int(custom_deck_draft.get(kind, 0)))
+		if i < deck_row_highlight_panels.size():
+			deck_row_highlight_panels[i].visible = (i == deck_select_index)
+	if deck_total_label:
+		deck_total_label.text = "合計: %d / %d" % [_draft_total(), p.deck_total]
+
 
 func _open_log() -> void:
 	log_file = FileAccess.open("user://playtest.jsonl", FileAccess.WRITE)
@@ -1012,6 +1247,8 @@ func _fresh_start() -> void:
 	carried_loops = 0
 	cumulative_mp = 0.0
 	_start_run()
+	game_over = false
+	_show_title_ui()
 
 
 func _start_run() -> void:
@@ -1019,7 +1256,7 @@ func _start_run() -> void:
 		if c.is_in_group("world"):
 			c.queue_free()
 	if deck_build.is_empty():
-		deck_build = _random_deck()
+		deck_build = custom_deck_build.duplicate() if not custom_deck_build.is_empty() else _random_deck()
 		_log("deck_build", deck_build.duplicate())
 	deck = deck_build.duplicate()
 	mp = 0.0
@@ -1611,20 +1848,111 @@ func _complete_loop() -> void:
 	_update_hud("Loop %d reached." % loop_index)
 
 
-func _save_ranking(height: float) -> Array:
-	var scores: Array = []
+func _load_ranking() -> Array:
+	var result: Array = []
 	if FileAccess.file_exists("user://ranking.json"):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string("user://ranking.json"))
 		if parsed is Array:
-			scores = parsed
-	scores.append(height)
-	scores.sort()
-	scores.reverse()
-	scores = scores.slice(0, 10)
+			for item in parsed:
+				if item is Dictionary:
+					var nm := str(item.get("name", "---")).to_upper().substr(0, 3)
+					while nm.length() < 3:
+						nm += "-"
+					result.append({"name": nm, "score": float(item.get("score", 0.0))})
+				elif item is float or item is int:
+					result.append({"name": "---", "score": float(item)})
+	result.sort_custom(func(a, b): return a.score > b.score)
+	return result.slice(0, 10)
+
+
+func _write_ranking(entries: Array) -> void:
 	var f := FileAccess.open("user://ranking.json", FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify(scores))
-	return scores
+		f.store_string(JSON.stringify(entries))
+
+
+func _save_ranking(height: float) -> Array:
+	var entries := _load_ranking()
+	var new_entry := {"name": last_rank_name, "score": height}
+	entries.append(new_entry)
+	entries.sort_custom(func(a, b): return a.score > b.score)
+	entries = entries.slice(0, 10)
+	last_rank_index = entries.find(new_entry)
+	_write_ranking(entries)
+	return entries
+
+
+func _format_ranking_text(entries: Array, max_count: int, title: String) -> String:
+	var t := title
+	if entries.is_empty():
+		return t + "\n\nまだ記録がありません"
+	for i in mini(entries.size(), max_count):
+		var e: Dictionary = entries[i]
+		t += "\n%2d.  %s   %6.0f" % [i + 1, str(e.get("name", "---")), float(e.get("score", 0.0))]
+	return t
+
+
+func _open_name_entry() -> void:
+	name_entry_open = true
+	name_entry_slot = 0
+	for i in 3:
+		var ch := last_rank_name.substr(i, 1) if i < last_rank_name.length() else "A"
+		var pos := RANK_CHARS.find(ch)
+		name_entry_chars[i] = pos if pos >= 0 else 0
+	if name_entry_layer:
+		name_entry_layer.visible = true
+	_update_name_entry_ui()
+
+
+func _close_name_entry() -> void:
+	name_entry_open = false
+	if name_entry_layer:
+		name_entry_layer.visible = false
+
+
+func _cycle_name_slot(slot: int, delta: int) -> void:
+	name_entry_slot = clampi(slot, 0, 2)
+	name_entry_chars[name_entry_slot] = (name_entry_chars[name_entry_slot] + delta + RANK_CHARS.length()) % RANK_CHARS.length()
+	_update_name_entry_ui()
+
+
+func _update_name_entry_ui() -> void:
+	for i in 3:
+		if i < name_slot_labels.size():
+			name_slot_labels[i].text = RANK_CHARS[name_entry_chars[i]]
+		if i < name_slot_highlights.size():
+			name_slot_highlights[i].visible = (i == name_entry_slot)
+
+
+func _confirm_name_entry() -> void:
+	var nm := ""
+	for i in 3:
+		nm += RANK_CHARS[name_entry_chars[i]]
+	last_rank_name = nm
+	var entries := _load_ranking()
+	if last_rank_index >= 0 and last_rank_index < entries.size():
+		entries[last_rank_index]["name"] = nm
+		_write_ranking(entries)
+	if gameover_rank_label:
+		gameover_rank_label.text = _format_ranking_text(entries, 5, "【ランキング TOP5】")
+	_close_name_entry()
+
+
+func _open_ranking_panel() -> void:
+	ranking_open = true
+	menu_help = false
+	if overlay_label:
+		overlay_label.visible = false
+	if ranking_list_label:
+		ranking_list_label.text = _format_ranking_text(_load_ranking(), 10, "【ランキング TOP10】")
+	if ranking_layer:
+		ranking_layer.visible = true
+
+
+func _close_ranking_panel() -> void:
+	ranking_open = false
+	if ranking_layer:
+		ranking_layer.visible = false
 
 
 func _game_over(reason: String) -> void:
@@ -1643,20 +1971,15 @@ func _game_over(reason: String) -> void:
 		gameover_panel.texture = load("res://assets/pause-panel.png" if is_time_up else "res://assets/gameover-panel.png")
 	if gameover_banner:
 		gameover_banner.texture = load("res://assets/banner-result.png" if is_time_up else "res://assets/banner-gameover.png")
-	var scores := _save_ranking(total_height - player.position.y)
-	var rank_text := "【ランキング TOP5】"
-	for i in mini(scores.size(), 5):
-		rank_text += "\n%2d.  %6.0f" % [i + 1, scores[i]]
-	var header := "【タイムクリア】\n\n" if reason == "time_up" else "【今回の記録】\n\n"
-	overlay_label.text = header + "高度：%.0f\nループ：%d\n累計ループ：%d" % [total_height - player.position.y, loop_index, carried_loops]
-	overlay_label.position = Vector2(355, 256)
-	overlay_label.size = Vector2(265, 175)
-	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	overlay_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	overlay_label.visible = true
+	var entries := _save_ranking(total_height - player.position.y)
+	var rank_text := _format_ranking_text(entries, 5, "【ランキング TOP5】")
 	gameover_rank_label.text = rank_text
 	gameover_rank_label.visible = true
-	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "最初からボタンで最初から" if _is_touch() else "N で最初から"]
+	if last_rank_index >= 0:
+		_open_name_entry()
+	else:
+		_close_name_entry()
+	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "最初からボタンでタイトルへ" if _is_touch() else "N でタイトルへ"]
 	gameover_hint_label.visible = true
 	gameover_divider.visible = true
 	if fresh_button:
@@ -1725,7 +2048,15 @@ func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
 		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\nショップ/魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（デッキ引き継ぎ、ループ回数は累計）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
-	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（デッキ引き継ぎ、ループ回数は累計）/ N で最初から\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（デッキ引き継ぎ、ループ回数は累計）/ N でタイトルへ\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+
+
+func _return_to_title_from_pause() -> void:
+	paused = false
+	if pause_title_button:
+		pause_title_button.visible = false
+	_start_run()
+	_show_title_ui()
 
 
 func _set_paused(value: bool) -> void:
@@ -1735,7 +2066,7 @@ func _set_paused(value: bool) -> void:
 	paused = value
 	if bgm:
 		bgm.stream_paused = paused
-	overlay_label.text = _manual_text() + "\n\n▶ %s で再開" % ("右上の ||" if _is_touch() else "P / Esc")
+	overlay_label.text = _manual_text() + "\n\n▶ %s で再開 / %s" % ["右上の ||" if _is_touch() else "P / Esc", "「タイトルへ」で戻る" if _is_touch() else "T でタイトルへ"]
 	overlay_label.position = Vector2(332, 236)
 	overlay_label.size = Vector2(616, 290)
 	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1746,6 +2077,8 @@ func _set_paused(value: bool) -> void:
 	pause_panel.visible = paused
 	if pause_banner:
 		pause_banner.visible = paused
+	if pause_title_button:
+		pause_title_button.visible = paused
 	if paused:
 		pause_start_msec = Time.get_ticks_msec()
 		ghost.visible = false
@@ -1810,8 +2143,27 @@ func _input(event: InputEvent) -> void:
 			_set_paused(not paused)
 			return
 		if paused:
+			if event.keycode == KEY_T:
+				_return_to_title_from_pause()
 			return
 		if waiting_start:
+			if deck_select_open:
+				match event.keycode:
+					KEY_UP, KEY_W:
+						deck_select_index = (deck_select_index + 2) % 3
+						_update_deck_select_ui()
+					KEY_DOWN, KEY_S:
+						deck_select_index = (deck_select_index + 1) % 3
+						_update_deck_select_ui()
+					KEY_LEFT, KEY_A:
+						_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], -1)
+					KEY_RIGHT, KEY_D:
+						_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], 1)
+					KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+						_confirm_deck_select()
+					KEY_ESCAPE:
+						_close_deck_select()
+				return
 			match event.keycode:
 				KEY_UP, KEY_W:
 					menu_index = (menu_index + 3) % 4
@@ -1958,6 +2310,18 @@ func _input(event: InputEvent) -> void:
 			_toggle_fullscreen()
 			return
 		if paused:
+			if event.pressed and pause_title_button and Rect2(pause_title_button.position, pause_title_button.size).has_point(event.position):
+				touch_consumed[event.index] = true
+				_return_to_title_from_pause()
+			return
+		if event.pressed and waiting_start and deck_select_open:
+			for i in deck_preset_buttons.size():
+				var db: Button = deck_preset_buttons[i]
+				if Rect2(db.position, db.size).has_point(event.position):
+					touch_consumed[event.index] = true
+					_adjust_deck_draft(DECK_EDIT_KEYS[i], 1)
+					return
+			touch_consumed[event.index] = true
 			return
 		if event.pressed and waiting_start:
 			for i in menu_buttons.size():
@@ -2354,8 +2718,8 @@ func _animate_player(delta: float, grounded: bool) -> void:
 func _draw() -> void:
 	# Deadline line (drawn where it actually kills) and target marker.
 	if deadline_sprite:
-		deadline_sprite.position = Vector2(0, kill_y + 48)
-		draw_rect(Rect2(-2000, kill_y + 48, 4000, 3000), Color(0.78, 0.06, 0.06, 0.24))
+		deadline_sprite.position = Vector2(0, kill_y)
+		draw_rect(Rect2(-3000, kill_y, 6000, 3000), Color(0.78, 0.06, 0.06, 0.24))
 	if is_instance_valid(target_platform):
 		var t := target_platform.position
 		draw_line(Vector2(-640, t.y), Vector2(640, t.y),
