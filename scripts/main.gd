@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25r"
+const BUILD_TAG := "2026-12-25s"
 
 var p = ParamsScript.new()
 
@@ -326,51 +326,62 @@ func _ready() -> void:
 	_update_menu()
 	deck_select_layer = CanvasLayer.new()
 	deck_select_layer.layer = 5
-	deck_select_layer.add_child(_make_modal_panel(Vector2(290, 70), Vector2(700, 580)))
+	deck_select_layer.add_child(_make_modal_panel(Vector2(360, 165), Vector2(560, 390)))
 	var names := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 	for i in DECK_EDIT_KEYS.size():
 		var key: String = DECK_EDIT_KEYS[i]
+		var icon := TextureRect.new()
+		icon.texture = load("res://assets/blocks/" + key + ".png")
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.position = Vector2(400, 244 + i * 64)
+		icon.size = Vector2(92, 32)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		deck_select_layer.add_child(icon)
 		var lbl := Label.new()
 		lbl.text = names[key]
-		lbl.position = Vector2(464, 194 + i * 86)
+		lbl.position = Vector2(508, 238 + i * 64)
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.size = Vector2(160, 48)
 		deck_select_layer.add_child(lbl)
 		var minus := Button.new()
 		minus.text = "-"
-		minus.position = Vector2(744, 194 + i * 86)
+		minus.position = Vector2(656, 238 + i * 64)
 		minus.size = Vector2(44, 44)
 		var idx := i
 		minus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], -1))
 		deck_select_layer.add_child(minus)
 		var cnt := Label.new()
-		cnt.position = Vector2(796, 194 + i * 86)
+		cnt.position = Vector2(708, 238 + i * 64)
+		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cnt.size = Vector2(56, 44)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		deck_select_layer.add_child(cnt)
 		deck_row_count_labels.append(cnt)
 		var plus := Button.new()
 		plus.text = "+"
-		plus.position = Vector2(860, 194 + i * 86)
+		plus.position = Vector2(772, 238 + i * 64)
 		plus.size = Vector2(44, 44)
 		plus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], 1))
 		deck_select_layer.add_child(plus)
 		deck_preset_buttons.append(plus)
 	deck_total_label = Label.new()
-	deck_total_label.position = Vector2(310, 456)
-	deck_total_label.size = Vector2(660, 36)
+	deck_total_label.position = Vector2(360, 434)
+	deck_total_label.size = Vector2(560, 28)
 	deck_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	deck_total_label.add_theme_font_override("font", SystemFont.new())
 	deck_select_layer.add_child(deck_total_label)
 	var ok := Button.new()
 	ok.text = "決定"
-	ok.position = Vector2(420, 566)
-	ok.size = Vector2(180, 48)
+	ok.position = Vector2(460, 486)
+	ok.size = Vector2(160, 44)
 	ok.pressed.connect(_confirm_deck_select)
 	deck_select_layer.add_child(ok)
 	var cancel := Button.new()
 	cancel.text = "閉じる"
-	cancel.position = Vector2(680, 566)
-	cancel.size = Vector2(180, 48)
+	cancel.position = Vector2(660, 486)
+	cancel.size = Vector2(160, 44)
 	cancel.pressed.connect(_close_deck_select)
 	deck_select_layer.add_child(cancel)
 	deck_select_layer.visible = false
@@ -408,18 +419,18 @@ func _ready() -> void:
 	add_child(name_entry_layer)
 	ranking_layer = CanvasLayer.new()
 	ranking_layer.layer = 5
-	ranking_layer.add_child(_make_modal_panel(Vector2(340, 70), Vector2(600, 580)))
+	ranking_layer.add_child(_make_modal_panel(Vector2(430, 125), Vector2(420, 470)))
 	ranking_list_label = Label.new()
-	ranking_list_label.position = Vector2(360, 148)
-	ranking_list_label.size = Vector2(560, 390)
+	ranking_list_label.position = Vector2(430, 196)
+	ranking_list_label.size = Vector2(420, 320)
 	ranking_list_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ranking_list_label.add_theme_font_size_override("font_size", 20)
 	ranking_list_label.add_theme_font_override("font", SystemFont.new())
 	ranking_layer.add_child(ranking_list_label)
 	var rc := Button.new()
 	rc.text = "閉じる"
-	rc.position = Vector2(540, 566)
-	rc.size = Vector2(200, 48)
+	rc.position = Vector2(550, 532)
+	rc.size = Vector2(180, 42)
 	rc.pressed.connect(_close_ranking_panel)
 	ranking_layer.add_child(rc)
 	ranking_layer.visible = false
