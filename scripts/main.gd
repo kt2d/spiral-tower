@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25v"
+const BUILD_TAG := "2026-12-25w"
 
 var p = ParamsScript.new()
 
@@ -340,12 +340,13 @@ func _ready() -> void:
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
 		var bsize: Vector2 = p.block_defs[key].size
 		icon.size = bsize
-		icon.position = Vector2(478.0 - bsize.x * 0.5, float(214 + i * 70) + 28.0 - bsize.y)
+		icon.position = Vector2(478.0 - bsize.x * 0.5, float(214 + i * 70) + 26.0)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		deck_select_layer.add_child(icon)
 		var lbl := Label.new()
 		lbl.text = names[key]
-		lbl.position = Vector2(408, 246 + i * 70)
+		lbl.position = Vector2(408, 214 + i * 70)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.size = Vector2(160, 48)
 		deck_select_layer.add_child(lbl)
