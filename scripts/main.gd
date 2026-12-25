@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25za"
+const BUILD_TAG := "2026-12-25zb"
 
 var p = ParamsScript.new()
 
@@ -157,6 +157,11 @@ var sfx_bonk: AudioStreamPlayer
 var was_on_ceiling := false
 var bgm: AudioStreamPlayer
 var bgm_on := true
+var swap_abxy := false
+var options_layer: CanvasLayer
+var options_open := false
+var options_bgm_button: Button
+var options_swap_button: Button
 var air_peak_fall := 0.0
 var ignore_next_landing := false  # spawn settling is not a landing  # fastest fall this airborne stretch, for landing sound
 
@@ -472,6 +477,51 @@ func _ready() -> void:
 	ranking_layer.add_child(rc)
 	ranking_layer.visible = false
 	add_child(ranking_layer)
+	options_layer = CanvasLayer.new()
+	options_layer.layer = 5
+	var odim := ColorRect.new()
+	odim.position = Vector2(0, 0)
+	odim.size = Vector2(1280, 720)
+	odim.color = Color(0.03, 0.04, 0.07, 0.78)
+	odim.mouse_filter = Control.MOUSE_FILTER_STOP
+	options_layer.add_child(odim)
+	options_layer.add_child(_make_modal_panel(Vector2(420, 190), Vector2(440, 320)))
+	var o_title := Label.new()
+	o_title.text = "OPTIONS"
+	o_title.position = Vector2(420, 214)
+	o_title.size = Vector2(440, 32)
+	o_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	o_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	o_title.add_theme_font_override("font", SystemFont.new())
+	o_title.add_theme_font_size_override("font_size", 22)
+	options_layer.add_child(o_title)
+	options_bgm_button = Button.new()
+	options_bgm_button.position = Vector2(470, 268)
+	options_bgm_button.size = Vector2(340, 48)
+	options_bgm_button.add_theme_font_override("font", SystemFont.new())
+	options_bgm_button.pressed.connect(func() -> void:
+		bgm_on = not bgm_on
+		if bgm:
+			bgm.stream_paused = not bgm_on
+		_update_options_buttons())
+	options_layer.add_child(options_bgm_button)
+	options_swap_button = Button.new()
+	options_swap_button.position = Vector2(470, 334)
+	options_swap_button.size = Vector2(340, 48)
+	options_swap_button.add_theme_font_override("font", SystemFont.new())
+	options_swap_button.pressed.connect(func() -> void:
+		swap_abxy = not swap_abxy
+		_update_options_buttons())
+	options_layer.add_child(options_swap_button)
+	var o_close := Button.new()
+	o_close.text = "閉じる"
+	o_close.position = Vector2(550, 428)
+	o_close.size = Vector2(180, 44)
+	o_close.add_theme_font_override("font", SystemFont.new())
+	o_close.pressed.connect(_close_options_panel)
+	options_layer.add_child(o_close)
+	options_layer.visible = false
+	add_child(options_layer)
 	pause_dim = ColorRect.new()
 	pause_dim.color = Color(0.03, 0.04, 0.08, 0.65)
 	pause_dim.size = Vector2(VIEW_W, VIEW_H)
@@ -534,6 +584,7 @@ func _load_font_safe(path: String) -> Font:
 
 func _hide_title_ui() -> void:
 	waiting_start = false
+	_close_options_panel()
 	menu_help = false
 	if overlay_label:
 		overlay_label.visible = false
@@ -545,6 +596,7 @@ func _hide_title_ui() -> void:
 
 func _show_title_ui() -> void:
 	waiting_start = true
+	_close_options_panel()
 	menu_help = false
 	menu_index = 0
 	if overlay_label:
@@ -593,6 +645,41 @@ func _update_menu() -> void:
 		b.add_theme_stylebox_override("focus", style)
 		b.add_theme_stylebox_override("pressed", style)
 
+func _map_joy_button(btn: int) -> int:
+	if not swap_abxy:
+		return btn
+	match btn:
+		JOY_BUTTON_A: return JOY_BUTTON_B
+		JOY_BUTTON_B: return JOY_BUTTON_A
+		JOY_BUTTON_X: return JOY_BUTTON_Y
+		JOY_BUTTON_Y: return JOY_BUTTON_X
+	return btn
+
+
+func _update_options_buttons() -> void:
+	if options_bgm_button:
+		options_bgm_button.text = "BGM : " + ("ON" if bgm_on else "OFF")
+	if options_swap_button:
+		options_swap_button.text = "AB / XY 入替 (Switch) : " + ("ON" if swap_abxy else "OFF")
+
+
+func _open_options_panel() -> void:
+	options_open = true
+	if menu_layer:
+		menu_layer.visible = false
+	if options_layer:
+		options_layer.visible = true
+	_update_options_buttons()
+
+
+func _close_options_panel() -> void:
+	options_open = false
+	if options_layer:
+		options_layer.visible = false
+	if waiting_start and menu_layer:
+		menu_layer.visible = true
+
+
 func _menu_choose(idx: int) -> void:
 	menu_index = idx
 	_update_menu()
@@ -604,10 +691,7 @@ func _menu_choose(idx: int) -> void:
 		2:
 			_open_ranking_panel()
 		3:
-			bgm_on = not bgm_on
-			if bgm:
-				bgm.stream_paused = not bgm_on
-			menu_buttons[3].text = "OPTIONS  BGM " + ("ON" if bgm_on else "OFF")
+			_open_options_panel()
 
 func _draft_total() -> int:
 	return int(custom_deck_draft.get("wide", 0)) + int(custom_deck_draft.get("small", 0)) + int(custom_deck_draft.get("high", 0))
@@ -2218,6 +2302,9 @@ func _input(event: InputEvent) -> void:
 				_return_to_title_from_pause()
 			return
 		if waiting_start:
+			if options_open and event.keycode == KEY_ESCAPE:
+				_close_options_panel()
+				return
 			if ranking_open and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 				_close_ranking_panel()
 				return
@@ -2300,6 +2387,7 @@ func _input(event: InputEvent) -> void:
 					_start_run()
 		_update_hud()
 	if event is InputEventJoypadButton and event.pressed:
+		var btn := _map_joy_button(event.button_index)
 		if event.button_index == JOY_BUTTON_BACK:
 			_toggle_fullscreen()
 			return
@@ -2315,7 +2403,7 @@ func _input(event: InputEvent) -> void:
 			return
 		pad_cursor_active = true
 		if stone_dialog:
-			match event.button_index:
+			match btn:
 				JOY_BUTTON_DPAD_UP:
 					if swap_offer != "" or confirm_offer != "":
 						swap_index = maxi(swap_index - 1, 0)
@@ -2341,15 +2429,19 @@ func _input(event: InputEvent) -> void:
 					else:
 						_stone_choice(2)  # close stone: standard height
 			return
-		if waiting_start and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
+		if waiting_start and options_open:
+			if btn == JOY_BUTTON_B:
+				_close_options_panel()
+			return
+		if waiting_start and btn in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
 			_hide_title_ui()
 			jump_held_prev = true
 			return
-		if game_over and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_B,
+		if game_over and btn in [JOY_BUTTON_A, JOY_BUTTON_B,
 				JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_START]:
 			_start_run()
 			return
-		match event.button_index:
+		match btn:
 			JOY_BUTTON_Y:
 				_deck_reset()
 			JOY_BUTTON_LEFT_SHOULDER:
@@ -2631,8 +2723,8 @@ func _physics_process(delta: float) -> void:
 			combo_timer = 0.0
 			combo_body_jumps.clear()
 
-	pad_jump_held = Input.is_joy_button_pressed(0, JOY_BUTTON_A) \
-		or Input.is_joy_button_pressed(0, JOY_BUTTON_B)
+	pad_jump_held = Input.is_joy_button_pressed(0, _map_joy_button(JOY_BUTTON_A)) \
+		or Input.is_joy_button_pressed(0, _map_joy_button(JOY_BUTTON_B))
 	var jump_held := touch_jump or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
 			or Input.is_key_pressed(KEY_UP) or pad_jump_held
 	if jump_held and not jump_held_prev:
