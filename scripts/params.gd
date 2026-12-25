@@ -7,7 +7,7 @@ extends RefCounted
 
 # --- Player action ---
 var move_speed := 190.0
-var accel := 2400.0
+var accel := 650.0
 var decel := 2600.0
 var air_control := 0.75
 var gravity := 1150.0
@@ -17,7 +17,7 @@ var jump_cut_mult := 0.45
 var coyote_time := 0.10
 var jump_buffer_time := 0.18
 var max_fall_speed := 820.0
-var runup_jump_bonus := 0.12      # max extra jump height from horizontal speed
+var runup_jump_bonus := 0.20      # max extra jump height from horizontal speed
 var brake_penalty := 0.55         # decel scale at full speed (harder to stop)
 
 # --- Tower / loop ---
@@ -49,9 +49,9 @@ var deadline_jump_power_scale := 15.0  # deadline start rises this many px per u
 # --- Blocks: size in px, jump_mult applies when jumping from it ---
 var block_defs := {
 	"wide":  {"size": Vector2(128, 20), "jump_mult": 1.0, "friction": 0.18, "durability": 6.0,  "color": Color(0.35, 0.75, 0.45)},
-	"small": {"size": Vector2(56, 20),  "jump_mult": 0.82, "friction": 1.0, "durability": 4.0,  "color": Color(0.95, 0.80, 0.35)},
+	"small": {"size": Vector2(40, 20),  "jump_mult": 1.0, "friction": 1.0, "durability": 4.0,  "color": Color(0.95, 0.80, 0.35)},
 	"high":  {"size": Vector2(28, 28),  "jump_mult": 1.35, "friction": 1.0, "durability": 3.0, "color": Color(0.85, 0.45, 0.85)},
-	"sturdy": {"size": Vector2(56, 20), "jump_mult": 1.0, "friction": 1.0, "durability": 9999.0, "color": Color(0.55, 0.55, 0.60)},
+	"sturdy": {"size": Vector2(40, 20), "jump_mult": 1.0, "friction": 1.0, "durability": 9999.0, "color": Color(0.55, 0.55, 0.60)},
 }
 
 # --- MP / combo ---

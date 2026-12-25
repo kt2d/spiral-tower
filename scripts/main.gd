@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-24zu"
+const BUILD_TAG := "2026-12-25b"
 
 var p = ParamsScript.new()
 
@@ -1093,11 +1093,16 @@ func _spawn_platform(pos: Vector2, is_start: bool) -> StaticBody2D:
 	var s := width / tex_sz.x
 	var visual_h := tex_sz.y * s
 	var size := Vector2(width, visual_h)
+	# Goal texture top is the raised socket (centre); its flat walking
+	# surface sits 6px (at texture scale) below the texture top.
+	# Align the collision top with that flat surface, not the socket.
+	var top_inset := 0.0 if is_start else 6.0 * s
+	var collision_h := visual_h - top_inset
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	rect.size = size
+	rect.size = Vector2(width, collision_h)
 	shape.shape = rect
-	shape.position = Vector2(0, -12.0 + visual_h * 0.5)
+	shape.position = Vector2(0, -12.0 + top_inset + collision_h * 0.5)
 	body.add_child(shape)
 	platform_sprite.scale = Vector2(s, s)
 	platform_sprite.position = Vector2(0, -12.0 + visual_h * 0.5)
