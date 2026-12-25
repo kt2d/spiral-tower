@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25u"
+const BUILD_TAG := "2026-12-25v"
 
 var p = ParamsScript.new()
 
@@ -340,24 +340,24 @@ func _ready() -> void:
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
 		var bsize: Vector2 = p.block_defs[key].size
 		icon.size = bsize
-		icon.position = Vector2(450.0 - bsize.x * 0.5, float(238 + i * 64) + (44.0 - bsize.y) * 0.5)
+		icon.position = Vector2(478.0 - bsize.x * 0.5, float(214 + i * 70) + 28.0 - bsize.y)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		deck_select_layer.add_child(icon)
 		var lbl := Label.new()
 		lbl.text = names[key]
-		lbl.position = Vector2(508, 238 + i * 64)
+		lbl.position = Vector2(408, 246 + i * 70)
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.size = Vector2(160, 48)
 		deck_select_layer.add_child(lbl)
 		var minus := Button.new()
 		minus.text = "-"
-		minus.position = Vector2(656, 238 + i * 64)
+		minus.position = Vector2(656, 220 + i * 70)
 		minus.size = Vector2(44, 44)
 		var idx := i
 		minus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], -1))
 		deck_select_layer.add_child(minus)
 		var cnt := Label.new()
-		cnt.position = Vector2(708, 238 + i * 64)
+		cnt.position = Vector2(708, 220 + i * 70)
 		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cnt.size = Vector2(56, 44)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -365,7 +365,7 @@ func _ready() -> void:
 		deck_row_count_labels.append(cnt)
 		var plus := Button.new()
 		plus.text = "+"
-		plus.position = Vector2(772, 238 + i * 64)
+		plus.position = Vector2(772, 220 + i * 70)
 		plus.size = Vector2(44, 44)
 		plus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], 1))
 		deck_select_layer.add_child(plus)
