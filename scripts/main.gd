@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25b"
+const BUILD_TAG := "2026-12-25c"
 
 var p = ParamsScript.new()
 
@@ -1216,6 +1216,28 @@ func _placement_blocked(at: Vector2) -> bool:
 	return false
 
 
+func _show_floating_notice(world_pos: Vector2, text: String, color := Color(1.0, 0.86, 0.42)) -> void:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_override("font", SystemFont.new())
+	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	lbl.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	lbl.size = Vector2(220, 28)
+	lbl.position = world_pos + Vector2(-110, -40)
+	lbl.z_index = 20
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lbl)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(lbl, "position:y", lbl.position.y - 28.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.finished.connect(lbl.queue_free)
+
+
 func _place_block(at: Vector2) -> void:
 	if deck[selected] <= 0 or game_over or waiting_start or stone_dialog \
 			or transitioning or paused or _placement_blocked(at):
@@ -1244,13 +1266,8 @@ func _place_block(at: Vector2) -> void:
 	deck[selected] -= 1
 	blocks_used += 1
 	if deck[selected] == 0:
-		overlay_label.text = "%s がなくなりました" % {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[selected]
-		overlay_label.visible = true
-		var tw := create_tween()
-		tw.tween_interval(1.6)
-		tw.tween_callback(func() -> void:
-			if not game_over and not paused:
-				overlay_label.visible = false)
+		var b_name: String = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[selected]
+		_show_floating_notice(at, "%s がなくなりました" % b_name)
 	sfx_place.play()
 	_log("block_placed", {"kind": selected, "x": at.x, "y": at.y,
 		"remaining": deck.duplicate()})
