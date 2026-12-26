@@ -10,6 +10,7 @@ var move_speed := 190.0
 var accel := 650.0
 var decel := 2600.0
 var air_control := 0.75
+var air_accel := 1800.0   # 変更前の accel(2400) * air_control(0.75) と同等
 var gravity := 1150.0
 var fall_gravity_mult := 1.45
 var jump_velocity := -420.0

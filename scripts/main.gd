@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-25zb"
+const BUILD_TAG := "2026-12-26a"
 
 var p = ParamsScript.new()
 
@@ -162,6 +162,8 @@ var options_layer: CanvasLayer
 var options_open := false
 var options_bgm_button: Button
 var options_swap_button: Button
+var options_close_button: Button
+var options_index := 0
 var air_peak_fall := 0.0
 var ignore_next_landing := false  # spawn settling is not a landing  # fastest fall this airborne stretch, for landing sound
 
@@ -513,13 +515,13 @@ func _ready() -> void:
 		swap_abxy = not swap_abxy
 		_update_options_buttons())
 	options_layer.add_child(options_swap_button)
-	var o_close := Button.new()
-	o_close.text = "閉じる"
-	o_close.position = Vector2(550, 428)
-	o_close.size = Vector2(180, 44)
-	o_close.add_theme_font_override("font", SystemFont.new())
-	o_close.pressed.connect(_close_options_panel)
-	options_layer.add_child(o_close)
+	options_close_button = Button.new()
+	options_close_button.text = "閉じる"
+	options_close_button.position = Vector2(550, 428)
+	options_close_button.size = Vector2(180, 44)
+	options_close_button.add_theme_font_override("font", SystemFont.new())
+	options_close_button.pressed.connect(_close_options_panel)
+	options_layer.add_child(options_close_button)
 	options_layer.visible = false
 	add_child(options_layer)
 	pause_dim = ColorRect.new()
@@ -663,13 +665,42 @@ func _update_options_buttons() -> void:
 		options_swap_button.text = "AB / XY 入替 (Switch) : " + ("ON" if swap_abxy else "OFF")
 
 
+func _options_buttons() -> Array:
+	return [options_bgm_button, options_swap_button, options_close_button]
+
+
+func _refresh_options_selection() -> void:
+	var btns := _options_buttons()
+	for i in btns.size():
+		var b: Button = btns[i]
+		if b:
+			b.modulate = Color(1.0, 0.95, 0.72) if i == options_index else Color(1, 1, 1)
+
+
+func _activate_options_index() -> void:
+	match options_index:
+		0:
+			bgm_on = not bgm_on
+			if bgm:
+				bgm.stream_paused = not bgm_on
+		1:
+			swap_abxy = not swap_abxy
+		2:
+			_close_options_panel()
+			return
+	_update_options_buttons()
+	_refresh_options_selection()
+
+
 func _open_options_panel() -> void:
 	options_open = true
+	options_index = 0
 	if menu_layer:
 		menu_layer.visible = false
 	if options_layer:
 		options_layer.visible = true
 	_update_options_buttons()
+	_refresh_options_selection()
 
 
 func _close_options_panel() -> void:
@@ -2302,8 +2333,18 @@ func _input(event: InputEvent) -> void:
 				_return_to_title_from_pause()
 			return
 		if waiting_start:
-			if options_open and event.keycode == KEY_ESCAPE:
-				_close_options_panel()
+			if options_open:
+				match event.keycode:
+					KEY_ESCAPE:
+						_close_options_panel()
+					KEY_UP, KEY_W:
+						options_index = (options_index + 2) % 3
+						_refresh_options_selection()
+					KEY_DOWN, KEY_S:
+						options_index = (options_index + 1) % 3
+						_refresh_options_selection()
+					KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+						_activate_options_index()
 				return
 			if ranking_open and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 				_close_ranking_panel()
@@ -2430,10 +2471,33 @@ func _input(event: InputEvent) -> void:
 						_stone_choice(2)  # close stone: standard height
 			return
 		if waiting_start and options_open:
-			if btn == JOY_BUTTON_B:
-				_close_options_panel()
+			match btn:
+				JOY_BUTTON_DPAD_UP:
+					options_index = (options_index + 2) % 3
+					_refresh_options_selection()
+				JOY_BUTTON_DPAD_DOWN:
+					options_index = (options_index + 1) % 3
+					_refresh_options_selection()
+				JOY_BUTTON_A:
+					_activate_options_index()
+				JOY_BUTTON_B:
+					_close_options_panel()
 			return
-		if waiting_start and btn in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_START]:
+		if waiting_start and not ranking_open and not deck_select_open:
+			if btn == JOY_BUTTON_DPAD_UP:
+				menu_index = (menu_index + 3) % 4
+				_update_menu()
+				return
+			if btn == JOY_BUTTON_DPAD_DOWN:
+				menu_index = (menu_index + 1) % 4
+				_update_menu()
+				return
+			if btn == JOY_BUTTON_A:
+				_menu_choose(menu_index)
+				if menu_index == 0:
+					jump_held_prev = true
+				return
+		if waiting_start and btn in [JOY_BUTTON_X, JOY_BUTTON_START]:
 			_hide_title_ui()
 			jump_held_prev = true
 			return
@@ -2486,6 +2550,17 @@ func _input(event: InputEvent) -> void:
 				if Rect2(db.position, db.size).has_point(event.position):
 					touch_consumed[event.index] = true
 					_adjust_deck_draft(DECK_EDIT_KEYS[i], 1)
+					return
+			touch_consumed[event.index] = true
+			return
+		if event.pressed and waiting_start and options_open:
+			var obtns := _options_buttons()
+			for i in obtns.size():
+				var ob: Button = obtns[i]
+				if ob and Rect2(ob.position, ob.size).has_point(event.position):
+					touch_consumed[event.index] = true
+					options_index = i
+					_activate_options_index()
 					return
 			touch_consumed[event.index] = true
 			return
@@ -2757,14 +2832,17 @@ func _physics_process(delta: float) -> void:
 		if absf(axis) > 0.2:
 			dir = clampf(signf(axis) * (absf(axis) - 0.2) / 0.8, -1.0, 1.0)
 	dir = clampf(dir, -1.0, 1.0)
-	var rate: float = p.accel if dir != 0.0 else p.decel
-	if dir == 0.0:
-		# Braking penalty: the faster you run, the harder it is to stop.
-		rate *= lerpf(1.0, p.brake_penalty, clampf(absf(player.velocity.x) / p.move_speed, 0.0, 1.0))
+	var rate: float
 	if grounded:
-		rate *= standing_friction
+		rate = (p.accel if dir != 0.0 else p.decel) * standing_friction
+		if dir == 0.0:
+			# Braking penalty: the faster you run, the harder it is to stop.
+			rate *= lerpf(1.0, p.brake_penalty, clampf(absf(player.velocity.x) / p.move_speed, 0.0, 1.0))
 	else:
-		rate *= p.air_control
+		if dir != 0.0:
+			rate = p.air_accel
+		else:
+			rate = p.decel * p.air_control * lerpf(1.0, p.brake_penalty, clampf(absf(player.velocity.x) / p.move_speed, 0.0, 1.0))
 	player.velocity.x = move_toward(player.velocity.x, dir * p.move_speed, rate * delta)
 
 	var grav: float = p.gravity * (p.fall_gravity_mult if player.velocity.y > 0.0 else 1.0)
