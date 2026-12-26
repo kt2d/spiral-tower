@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-26a"
+const BUILD_TAG := "2026-12-26i"
 
 var p = ParamsScript.new()
 
@@ -18,6 +18,14 @@ var player: CharacterBody2D
 var player_sprite: Sprite2D
 var camera: Camera2D
 var hud: Label
+var debug_hud_visible := false
+var play_hud_layer: CanvasLayer
+var hud_height_label: Label
+var hud_height_fill: ColorRect
+var hud_time_label: Label
+var hud_time_fill: ColorRect
+var hud_mp_label: Label
+var hud_combo_label: Label
 var selector_buttons := {}
 var selector_counts := {}
 var slider_knob: Polygon2D
@@ -87,6 +95,9 @@ var dialog_banner: TextureRect
 var dialog_icons: Array[TextureRect] = []
 var gameover_panel: TextureRect
 var gameover_banner: TextureRect
+var time_clear_bg: TextureRect
+var result_show_at_msec := 0
+var pending_name_entry := false
 var gameover_rank_label: Label
 var gameover_hint_label: Label
 var gameover_divider: ColorRect
@@ -102,6 +113,10 @@ var deck_row_highlight_panels: Array = []
 var deck_total_label: Label
 const DECK_EDIT_KEYS := ["wide", "small", "high"]
 var deck_preset_buttons: Array = []
+var deck_minus_buttons: Array = []
+var deck_plus_buttons: Array = []
+var deck_confirm_button: Button
+var deck_close_button: Button
 const RANK_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
 var last_rank_name := "AAA"
 var last_rank_index := -1
@@ -111,12 +126,16 @@ var name_entry_slot := 0
 var name_entry_chars := [0, 0, 0]
 var name_slot_labels: Array = []
 var name_slot_highlights: Array = []
+var name_up_buttons: Array = []
+var name_down_buttons: Array = []
+var name_confirm_button: Button
 var ranking_layer: CanvasLayer
 var ranking_open := false
 var ranking_list_label: Label
 var ranking_rank_labels: Array = []
 var ranking_name_labels: Array = []
 var ranking_score_labels: Array = []
+var ranking_close_button: Button
 var menu_buttons: Array = []
 var menu_help := false
 var deadline_sprite: Sprite2D
@@ -216,6 +235,15 @@ func _ready() -> void:
 	gameover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var gpl := CanvasLayer.new()
 	gpl.layer = 1
+	time_clear_bg = TextureRect.new()
+	time_clear_bg.texture = load("res://assets/time-clear-bg.jpg")
+	time_clear_bg.position = Vector2(0, 0)
+	time_clear_bg.size = Vector2(1280, 720)
+	time_clear_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	time_clear_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	time_clear_bg.visible = false
+	time_clear_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gpl.add_child(time_clear_bg)
 	gpl.add_child(gameover_panel)
 	gameover_banner = TextureRect.new()
 	gameover_banner.texture = load("res://assets/banner-gameover.png")
@@ -364,6 +392,7 @@ func _ready() -> void:
 		var idx := i
 		minus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], -1))
 		deck_select_layer.add_child(minus)
+		deck_minus_buttons.append(minus)
 		var cnt := Label.new()
 		cnt.position = Vector2(708, 220 + i * 70)
 		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -378,6 +407,7 @@ func _ready() -> void:
 		plus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], 1))
 		deck_select_layer.add_child(plus)
 		deck_preset_buttons.append(plus)
+		deck_plus_buttons.append(plus)
 	deck_total_label = Label.new()
 	deck_total_label.position = Vector2(360, 434)
 	deck_total_label.size = Vector2(560, 28)
@@ -390,43 +420,83 @@ func _ready() -> void:
 	ok.size = Vector2(160, 44)
 	ok.pressed.connect(_confirm_deck_select)
 	deck_select_layer.add_child(ok)
+	deck_confirm_button = ok
 	var cancel := Button.new()
 	cancel.text = "閉じる"
 	cancel.position = Vector2(660, 486)
 	cancel.size = Vector2(160, 44)
 	cancel.pressed.connect(_close_deck_select)
 	deck_select_layer.add_child(cancel)
+	deck_close_button = cancel
 	deck_select_layer.visible = false
 	add_child(deck_select_layer)
 	name_entry_layer = CanvasLayer.new()
 	name_entry_layer.layer = 6
+	var n_font := SystemFont.new()
+	var n_bg := _make_modal_panel(Vector2(380, 558), Vector2(520, 88))
+	name_entry_layer.add_child(n_bg)
+	var n_title := Label.new()
+	n_title.text = "NEW RECORD!"
+	n_title.position = Vector2(396, 566)
+	n_title.size = Vector2(132, 72)
+	n_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	n_title.add_theme_font_override("font", n_font)
+	n_title.add_theme_font_size_override("font_size", 16)
+	n_title.add_theme_color_override("font_color", Color(0.95, 0.82, 0.45))
+	name_entry_layer.add_child(n_title)
+	name_slot_labels.clear()
+	name_slot_highlights.clear()
+	name_up_buttons.clear()
+	name_down_buttons.clear()
 	for i in 3:
+		var sx := 540 + i * 72
+		var hl := Panel.new()
+		hl.position = Vector2(sx - 2, 564)
+		hl.size = Vector2(58, 76)
+		var hst := StyleBoxFlat.new()
+		hst.bg_color = Color(0, 0, 0, 0)
+		hst.border_color = Color(0.98, 0.84, 0.35, 1.0)
+		hst.set_border_width_all(2)
+		hst.set_corner_radius_all(4)
+		hl.add_theme_stylebox_override("panel", hst)
+		hl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hl.visible = (i == 0)
+		name_entry_layer.add_child(hl)
+		name_slot_highlights.append(hl)
 		var up := Button.new()
 		up.text = "▲"
-		up.position = Vector2(540 + i * 72, 566)
+		up.position = Vector2(sx, 566)
 		up.size = Vector2(54, 20)
+		up.add_theme_font_override("font", n_font)
 		var idx := i
 		up.pressed.connect(func() -> void: _cycle_name_slot(idx, 1))
 		name_entry_layer.add_child(up)
+		name_up_buttons.append(up)
 		var lbl := Label.new()
-		lbl.position = Vector2(540 + i * 72, 586)
+		lbl.position = Vector2(sx, 586)
 		lbl.size = Vector2(54, 32)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_override("font", n_font)
 		lbl.add_theme_font_size_override("font_size", 22)
 		name_entry_layer.add_child(lbl)
 		name_slot_labels.append(lbl)
 		var dn := Button.new()
 		dn.text = "▼"
-		dn.position = Vector2(540 + i * 72, 618)
+		dn.position = Vector2(sx, 618)
 		dn.size = Vector2(54, 20)
+		dn.add_theme_font_override("font", n_font)
 		dn.pressed.connect(func() -> void: _cycle_name_slot(idx, -1))
 		name_entry_layer.add_child(dn)
-	var reg := Button.new()
-	reg.text = "登録"
-	reg.position = Vector2(772, 580)
-	reg.size = Vector2(108, 44)
-	reg.pressed.connect(_confirm_name_entry)
-	name_entry_layer.add_child(reg)
+		name_down_buttons.append(dn)
+	name_confirm_button = Button.new()
+	name_confirm_button.text = "登録"
+	name_confirm_button.position = Vector2(772, 580)
+	name_confirm_button.size = Vector2(108, 44)
+	name_confirm_button.add_theme_font_override("font", n_font)
+	name_confirm_button.pressed.connect(_confirm_name_entry)
+	name_entry_layer.add_child(name_confirm_button)
 	name_entry_layer.visible = false
 	add_child(name_entry_layer)
 	ranking_layer = CanvasLayer.new()
@@ -477,6 +547,7 @@ func _ready() -> void:
 	rc.size = Vector2(180, 44)
 	rc.pressed.connect(_close_ranking_panel)
 	ranking_layer.add_child(rc)
+	ranking_close_button = rc
 	ranking_layer.visible = false
 	add_child(ranking_layer)
 	options_layer = CanvasLayer.new()
@@ -554,7 +625,8 @@ func _ready() -> void:
 	pl.add_child(pause_banner)
 	pause_title_button = Button.new()
 	pause_title_button.text = "タイトルへ"
-	pause_title_button.add_theme_font_override("font", SystemFont.new())
+	var shared_ui_font := overlay_label.get_theme_font("font")
+	pause_title_button.add_theme_font_override("font", shared_ui_font)
 	pause_title_button.position = Vector2(540, 500)
 	pause_title_button.size = Vector2(200, 48)
 	pause_title_button.visible = false
@@ -586,6 +658,8 @@ func _load_font_safe(path: String) -> Font:
 
 func _hide_title_ui() -> void:
 	waiting_start = false
+	if play_hud_layer:
+		play_hud_layer.visible = true
 	_close_options_panel()
 	menu_help = false
 	if overlay_label:
@@ -598,11 +672,15 @@ func _hide_title_ui() -> void:
 
 func _show_title_ui() -> void:
 	waiting_start = true
+	if play_hud_layer:
+		play_hud_layer.visible = false
 	_close_options_panel()
 	menu_help = false
 	menu_index = 0
 	if overlay_label:
 		overlay_label.visible = false
+	if time_clear_bg:
+		time_clear_bg.visible = false
 	if gameover_panel:
 		gameover_panel.visible = false
 	if gameover_banner:
@@ -1000,6 +1078,88 @@ func _build_hud() -> void:
 	_label_backing(hud)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
+	hud.visible = debug_hud_visible
+	play_hud_layer = CanvasLayer.new()
+	play_hud_layer.layer = 2
+	add_child(play_hud_layer)
+	var ph_font := SystemFont.new()
+	hud_height_label = Label.new()
+	hud_height_label.position = Vector2(16, 186)
+	hud_height_label.size = Vector2(110, 24)
+	hud_height_label.add_theme_font_override("font", ph_font)
+	hud_height_label.add_theme_font_size_override("font_size", 16)
+	hud_height_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	hud_height_label.add_theme_constant_override("shadow_offset_x", 1)
+	hud_height_label.add_theme_constant_override("shadow_offset_y", 1)
+	hud_height_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(hud_height_label)
+	var hbg := Panel.new()
+	hbg.position = Vector2(24, 214)
+	hbg.size = Vector2(18, 200)
+	var hst := StyleBoxFlat.new()
+	hst.bg_color = Color(0.05, 0.07, 0.10, 0.75)
+	hst.border_color = Color(0.76, 0.62, 0.34)
+	hst.set_border_width_all(2)
+	hbg.add_theme_stylebox_override("panel", hst)
+	hbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(hbg)
+	hud_height_fill = ColorRect.new()
+	hud_height_fill.color = Color(0.35, 0.85, 1.0, 0.95)
+	hud_height_fill.position = Vector2(26, 412)
+	hud_height_fill.size = Vector2(14, 0)
+	hud_height_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(hud_height_fill)
+	hud_time_label = Label.new()
+	hud_time_label.position = Vector2(440, 8)
+	hud_time_label.size = Vector2(400, 26)
+	hud_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud_time_label.add_theme_font_override("font", ph_font)
+	hud_time_label.add_theme_font_size_override("font_size", 20)
+	hud_time_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	hud_time_label.add_theme_constant_override("shadow_offset_x", 1)
+	hud_time_label.add_theme_constant_override("shadow_offset_y", 1)
+	hud_time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(hud_time_label)
+	var tbg := Panel.new()
+	tbg.position = Vector2(440, 36)
+	tbg.size = Vector2(400, 14)
+	var tst := StyleBoxFlat.new()
+	tst.bg_color = Color(0.05, 0.07, 0.10, 0.75)
+	tst.border_color = Color(0.76, 0.62, 0.34)
+	tst.set_border_width_all(2)
+	tbg.add_theme_stylebox_override("panel", tst)
+	tbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(tbg)
+	hud_time_fill = ColorRect.new()
+	hud_time_fill.position = Vector2(442, 38)
+	hud_time_fill.size = Vector2(396, 10)
+	hud_time_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(hud_time_fill)
+	hud_mp_label = Label.new()
+	hud_mp_label.position = Vector2(920, 10)
+	hud_mp_label.size = Vector2(236, 26)
+	hud_mp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud_mp_label.add_theme_font_override("font", ph_font)
+	hud_mp_label.add_theme_font_size_override("font_size", 18)
+	hud_mp_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	hud_mp_label.add_theme_constant_override("shadow_offset_x", 1)
+	hud_mp_label.add_theme_constant_override("shadow_offset_y", 1)
+	hud_mp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud_layer.add_child(hud_mp_label)
+	hud_combo_label = Label.new()
+	hud_combo_label.position = Vector2(920, 36)
+	hud_combo_label.size = Vector2(236, 24)
+	hud_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud_combo_label.add_theme_font_override("font", ph_font)
+	hud_combo_label.add_theme_font_size_override("font_size", 18)
+	hud_combo_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.35))
+	hud_combo_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	hud_combo_label.add_theme_constant_override("shadow_offset_x", 1)
+	hud_combo_label.add_theme_constant_override("shadow_offset_y", 1)
+	hud_combo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_combo_label.visible = false
+	play_hud_layer.add_child(hud_combo_label)
+	play_hud_layer.visible = not waiting_start
 	# Block selector: three icons bottom-centre, tap/click to select.
 	var kinds := ["wide", "small", "high"]
 	for i in kinds.size():
@@ -1060,6 +1220,35 @@ func _toggle_fullscreen() -> void:
 func _selector_kind_at(pos: Vector2) -> String:
 	# emulate_mouse_from_touch is off, so Control Buttons never see
 	# touches; the selector (and Full) are hit-tested in _input instead.
+	if play_hud_layer:
+		play_hud_layer.visible = not waiting_start
+		if hud_height_label:
+			hud_height_label.text = "%.0fm" % maxf(0.0, total_height - player.position.y)
+		if hud_height_fill:
+			var h_ratio := clampf((current_platform_y - player.position.y) / maxf(next_distance, 1.0), 0.0, 1.0)
+			var bar_h := 196.0 * h_ratio
+			hud_height_fill.position = Vector2(26, 216.0 + (196.0 - bar_h))
+			hud_height_fill.size = Vector2(14, bar_h)
+		if hud_time_label:
+			var sec := maxi(0, int(ceilf(run_time_left)))
+			hud_time_label.text = "%d:%02d" % [sec / 60, sec % 60]
+			var tcol := Color(0.35, 0.90, 0.65)
+			if run_time_left <= 10.0:
+				tcol = Color(1.0, 0.30, 0.25)
+			elif run_time_left <= 30.0:
+				tcol = Color(1.0, 0.78, 0.25)
+			hud_time_label.add_theme_color_override("font_color", tcol)
+			if hud_time_fill:
+				var t_ratio := clampf(run_time_left / maxf(p.run_time_limit, 1.0), 0.0, 1.0)
+				hud_time_fill.position = Vector2(442, 38)
+				hud_time_fill.size = Vector2(396.0 * t_ratio, 10)
+				hud_time_fill.color = tcol
+		if hud_mp_label:
+			hud_mp_label.text = "MP %.1f / %.0f" % [mp, p.mp_max]
+		if hud_combo_label:
+			hud_combo_label.visible = combo > 0
+			if combo > 0:
+				hud_combo_label.text = "COMBO %d (%.1fs)" % [combo, combo_timer] if combo_timer > 0.0 else "COMBO %d" % combo
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
 		if Rect2(b.position - Vector2(10, 10),
@@ -1370,7 +1559,7 @@ func _build_touch() -> void:
 		func() -> void:
 			if stone_dialog:
 				if swap_offer != "" or confirm_offer != "":
-					swap_index = mini(swap_index + 1, 1 if confirm_offer != "" else 4)
+					swap_index = mini(swap_index + 1, maxi(_swap_options().size() - 1, 0))
 				else:
 					stone_index = (stone_index + 1) % _stone_entry_count()
 				_refresh_stone_dialog(),
@@ -1424,6 +1613,10 @@ func _fresh_start() -> void:
 
 
 func _start_run() -> void:
+	pending_name_entry = false
+	result_show_at_msec = 0
+	if time_clear_bg:
+		time_clear_bg.visible = false
 	for c in get_children():
 		if c.is_in_group("world"):
 			c.queue_free()
@@ -1705,14 +1898,31 @@ func _deck_reset() -> void:
 	# Push the deadline back by about 10 seconds of rise, once per
 	# loop; repeating recovery must not park the deadline forever.
 	var pushed := false
+	var mp_spent := 0.0
+	var push_sec := 0.0
 	if not recovery_pushback_used:
-		recovery_pushback_used = true
-		pushed = true
-		kill_y += minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop), p.tower_rise_max) * 10.0
-	_log("deck_reset", {"loop": loop_index,
+		mp_spent = minf(mp, p.reset_pushback_mp_cap)
+		if mp_spent > 0.0:
+			recovery_pushback_used = true
+			pushed = true
+			mp -= mp_spent
+			push_sec = mp_spent * p.reset_pushback_sec_per_mp
+			var rise_now: float = minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop), p.tower_rise_max)
+			kill_y += rise_now * push_sec
+	_log("deck_reset", {
+		"loop": loop_index,
 		"pending_next_distance": pending_next_distance,
-		"deadline_pushed": pushed})
-	_update_hud("デッキ回復。次ループが短くなります" + ("（デッドライン押し戻し）" if pushed else ""))
+		"deadline_pushed": pushed,
+		"mp_spent": mp_spent,
+		"push_sec": push_sec,
+		"mp": mp,
+	})
+	var note := ""
+	if pushed:
+		note = "（MP%.1f消費・デッドライン %.1f秒 押し戻し）" % [mp_spent, push_sec]
+	elif not recovery_pushback_used:
+		note = "（MP不足のため押し戻しなし）"
+	_update_hud("デッキ回復。次ループが短くなります" + note)
 
 
 func _random_deck() -> Dictionary:
@@ -1783,6 +1993,17 @@ func _open_stone_dialog() -> void:
 	_log("stone_dialog", {"mp": mp})
 
 
+func _swap_options() -> Array:
+	if confirm_offer != "":
+		return ["confirm", "cancel"]
+	var opts: Array = []
+	for k in ["wide", "small", "high", "sturdy"]:
+		if k != swap_offer and deck_build.get(k, 0) > 0:
+			opts.append(k)
+	opts.append("cancel")
+	return opts
+
+
 func _refresh_stone_dialog() -> void:
 	if overlay_label:
 		overlay_label.visible = false
@@ -1801,11 +2022,7 @@ func _refresh_stone_dialog() -> void:
 	if swap_offer != "":
 		var names := {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}
 		var text2: String = "入れ替えるブロックを選択 (%s を%s)\n" % [names[swap_offer], "無料で追加" if swap_free else "追加"]
-		var opts: Array = []
-		for k in ["wide", "small", "high", "sturdy"]:
-			if deck_build.get(k, 0) > 0:
-				opts.append(k)
-		opts.append("cancel")
+		var opts := _swap_options()
 		for i in opts.size():
 			var label: String = "キャンセル" if opts[i] == "cancel" else "%s x%d を外す" % [names[opts[i]], deck_build[opts[i]]]
 			text2 += ("> " if i == swap_index else "  ") + label + "\n"
@@ -1867,11 +2084,7 @@ func _stone_choice(n: int) -> void:
 		_refresh_stone_dialog()
 		return
 	if swap_offer != "":
-		var opts: Array = []
-		for k in ["wide", "small", "high", "sturdy"]:
-			if deck_build.get(k, 0) > 0:
-				opts.append(k)
-		opts.append("cancel")
+		var opts := _swap_options()
 		var pick: String = opts[clampi(swap_index, 0, opts.size() - 1)]
 		if pick != "cancel":
 			if not swap_free:
@@ -2149,6 +2362,16 @@ func _game_over(reason: String) -> void:
 	carried_rise_loop += loop_index
 	carried_loops += loop_index
 	var is_time_up := reason == "time_up"
+	result_show_at_msec = Time.get_ticks_msec() + 1400 if is_time_up else 0
+	pending_name_entry = is_time_up
+	if time_clear_bg:
+		if is_time_up:
+			time_clear_bg.modulate = Color(1, 1, 1, 0)
+			time_clear_bg.visible = true
+			var tw := create_tween()
+			tw.tween_property(time_clear_bg, "modulate:a", 1.0, 0.7)
+		else:
+			time_clear_bg.visible = false
 	if is_time_up:
 		sfx_loop.play()
 	else:
@@ -2161,7 +2384,9 @@ func _game_over(reason: String) -> void:
 	var rank_text := _format_ranking_text(entries, 5, "【ランキング TOP5】")
 	gameover_rank_label.text = rank_text
 	gameover_rank_label.visible = true
-	if last_rank_index >= 0:
+	if is_time_up:
+		_close_name_entry()
+	elif last_rank_index >= 0:
 		_open_name_entry()
 	else:
 		_close_name_entry()
@@ -2169,7 +2394,7 @@ func _game_over(reason: String) -> void:
 	gameover_hint_label.visible = true
 	gameover_divider.visible = true
 	if fresh_button:
-		fresh_button.visible = true
+		fresh_button.visible = not is_time_up
 	_log("run_end", {
 		"reason": reason,
 		"height": total_height - player.position.y,
@@ -2292,7 +2517,7 @@ func _input(event: InputEvent) -> void:
 			ddir = -1
 		if ddir != 0 and ddir != stone_stick_dir:
 			if swap_offer != "" or confirm_offer != "":
-				swap_index = clampi(swap_index + ddir, 0, 1 if confirm_offer != "" else 4)
+				swap_index = clampi(swap_index + ddir, 0, maxi(_swap_options().size() - 1, 0))
 			else:
 				stone_index = (stone_index + ddir + _stone_entry_count()) % _stone_entry_count()
 			_refresh_stone_dialog()
@@ -2307,13 +2532,18 @@ func _input(event: InputEvent) -> void:
 			dir = -1
 		if dir != 0 and dir != stone_stick_dir:
 			if swap_offer != "" or confirm_offer != "":
-				swap_index = clampi(swap_index + dir, 0, 1 if confirm_offer != "" else 4)
+				swap_index = clampi(swap_index + dir, 0, maxi(_swap_options().size() - 1, 0))
 			else:
 				stone_index = (stone_index + dir + _stone_entry_count()) % _stone_entry_count()
 			_refresh_stone_dialog()
 		stone_stick_dir = dir
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F3:
+			debug_hud_visible = not debug_hud_visible
+			if hud:
+				hud.visible = debug_hud_visible
+			return
 		if event.keycode == KEY_M:
 			bgm_on = not bgm_on
 			if bgm_on:
@@ -2331,6 +2561,23 @@ func _input(event: InputEvent) -> void:
 		if paused:
 			if event.keycode == KEY_T:
 				_return_to_title_from_pause()
+			return
+		if name_entry_open:
+			match event.keycode:
+				KEY_LEFT, KEY_A:
+					name_entry_slot = (name_entry_slot + 2) % 3
+					_update_name_entry_ui()
+				KEY_RIGHT, KEY_D:
+					name_entry_slot = (name_entry_slot + 1) % 3
+					_update_name_entry_ui()
+				KEY_UP, KEY_W:
+					_cycle_name_slot(name_entry_slot, 1)
+				KEY_DOWN, KEY_S:
+					_cycle_name_slot(name_entry_slot, -1)
+				KEY_ENTER, KEY_KP_ENTER:
+					_confirm_name_entry()
+				KEY_ESCAPE:
+					_close_name_entry()
 			return
 		if waiting_start:
 			if options_open:
@@ -2397,16 +2644,21 @@ func _input(event: InputEvent) -> void:
 					_refresh_stone_dialog()
 				KEY_DOWN, KEY_S:
 					if swap_offer != "" or confirm_offer != "":
-						swap_index = mini(swap_index + 1, 1 if confirm_offer != "" else 4)
+						swap_index = mini(swap_index + 1, maxi(_swap_options().size() - 1, 0))
 					else:
 						stone_index = (stone_index + 1) % _stone_entry_count()
 					_refresh_stone_dialog()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					_stone_choice(stone_index + 1)
-				KEY_1: _stone_choice(1)
-				KEY_2: _stone_choice(2)
-				KEY_3: _stone_choice(3)
-				KEY_4: _stone_choice(4)
+				KEY_1, KEY_2, KEY_3, KEY_4:
+					var num: int = event.keycode - KEY_1
+					if swap_offer != "" or confirm_offer != "":
+						var opts := _swap_options()
+						if num < opts.size():
+							swap_index = num
+							_stone_choice(0)
+					else:
+						_stone_choice(num + 1)
 			return
 		match event.keycode:
 			KEY_1:
@@ -2419,12 +2671,12 @@ func _input(event: InputEvent) -> void:
 				if deck.sturdy > 0: selected = "sturdy"
 			KEY_R: _deck_reset()
 			KEY_N:
-				if game_over:
+				if game_over and not name_entry_open:
 					_fresh_start()
 			KEY_ENTER, KEY_KP_ENTER:
 				if waiting_start:
 					_hide_title_ui()
-				elif game_over:
+				elif game_over and not name_entry_open:
 					_start_run()
 		_update_hud()
 	if event is InputEventJoypadButton and event.pressed:
@@ -2437,6 +2689,8 @@ func _input(event: InputEvent) -> void:
 		if paused:
 			if event.button_index == JOY_BUTTON_START:
 				_set_paused(false)
+			elif btn == JOY_BUTTON_Y:
+				_return_to_title_from_pause()
 			return
 		if event.button_index == JOY_BUTTON_START and not waiting_start \
 				and not game_over and not stone_dialog and not transitioning:
@@ -2453,7 +2707,7 @@ func _input(event: InputEvent) -> void:
 					_refresh_stone_dialog()
 				JOY_BUTTON_DPAD_DOWN:
 					if swap_offer != "" or confirm_offer != "":
-						swap_index = mini(swap_index + 1, 1 if confirm_offer != "" else 4)
+						swap_index = mini(swap_index + 1, maxi(_swap_options().size() - 1, 0))
 					else:
 						stone_index = (stone_index + 1) % _stone_entry_count()
 					_refresh_stone_dialog()
@@ -2469,6 +2723,44 @@ func _input(event: InputEvent) -> void:
 						_stone_choice(_stone_entry_count())  # close shop, open stone
 					else:
 						_stone_choice(2)  # close stone: standard height
+			return
+		if name_entry_open:
+			match btn:
+				JOY_BUTTON_DPAD_LEFT:
+					name_entry_slot = (name_entry_slot + 2) % 3
+					_update_name_entry_ui()
+				JOY_BUTTON_DPAD_RIGHT:
+					name_entry_slot = (name_entry_slot + 1) % 3
+					_update_name_entry_ui()
+				JOY_BUTTON_DPAD_UP:
+					_cycle_name_slot(name_entry_slot, 1)
+				JOY_BUTTON_DPAD_DOWN:
+					_cycle_name_slot(name_entry_slot, -1)
+				JOY_BUTTON_A, JOY_BUTTON_START:
+					_confirm_name_entry()
+				JOY_BUTTON_B:
+					_close_name_entry()
+			return
+		if waiting_start and ranking_open:
+			if btn in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]:
+				_close_ranking_panel()
+			return
+		if waiting_start and deck_select_open:
+			match btn:
+				JOY_BUTTON_DPAD_UP:
+					deck_select_index = (deck_select_index + 2) % 3
+					_update_deck_select_ui()
+				JOY_BUTTON_DPAD_DOWN:
+					deck_select_index = (deck_select_index + 1) % 3
+					_update_deck_select_ui()
+				JOY_BUTTON_DPAD_LEFT:
+					_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], -1)
+				JOY_BUTTON_DPAD_RIGHT:
+					_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], 1)
+				JOY_BUTTON_A, JOY_BUTTON_START:
+					_confirm_deck_select()
+				JOY_BUTTON_B:
+					_close_deck_select()
 			return
 		if waiting_start and options_open:
 			match btn:
@@ -2544,13 +2836,55 @@ func _input(event: InputEvent) -> void:
 				touch_consumed[event.index] = true
 				_return_to_title_from_pause()
 			return
-		if event.pressed and waiting_start and deck_select_open:
-			for i in deck_preset_buttons.size():
-				var db: Button = deck_preset_buttons[i]
-				if Rect2(db.position, db.size).has_point(event.position):
+		if event.pressed and name_entry_open:
+			for i in name_up_buttons.size():
+				var ub: Button = name_up_buttons[i]
+				if ub and Rect2(ub.position, ub.size).has_point(event.position):
 					touch_consumed[event.index] = true
+					_cycle_name_slot(i, 1)
+					return
+			for i in name_down_buttons.size():
+				var db: Button = name_down_buttons[i]
+				if db and Rect2(db.position, db.size).has_point(event.position):
+					touch_consumed[event.index] = true
+					_cycle_name_slot(i, -1)
+					return
+			if name_confirm_button and Rect2(name_confirm_button.position, name_confirm_button.size).has_point(event.position):
+				touch_consumed[event.index] = true
+				_confirm_name_entry()
+				return
+			touch_consumed[event.index] = true
+			return
+		if event.pressed and waiting_start and ranking_open:
+			if ranking_close_button and Rect2(ranking_close_button.position, ranking_close_button.size).has_point(event.position):
+				touch_consumed[event.index] = true
+				_close_ranking_panel()
+				return
+			touch_consumed[event.index] = true
+			return
+		if event.pressed and waiting_start and deck_select_open:
+			for i in deck_minus_buttons.size():
+				var mb2: Button = deck_minus_buttons[i]
+				if mb2 and Rect2(mb2.position, mb2.size).has_point(event.position):
+					touch_consumed[event.index] = true
+					deck_select_index = i
+					_adjust_deck_draft(DECK_EDIT_KEYS[i], -1)
+					return
+			for i in deck_plus_buttons.size():
+				var pb2: Button = deck_plus_buttons[i]
+				if pb2 and Rect2(pb2.position, pb2.size).has_point(event.position):
+					touch_consumed[event.index] = true
+					deck_select_index = i
 					_adjust_deck_draft(DECK_EDIT_KEYS[i], 1)
 					return
+			if deck_confirm_button and Rect2(deck_confirm_button.position, deck_confirm_button.size).has_point(event.position):
+				touch_consumed[event.index] = true
+				_confirm_deck_select()
+				return
+			if deck_close_button and Rect2(deck_close_button.position, deck_close_button.size).has_point(event.position):
+				touch_consumed[event.index] = true
+				_close_deck_select()
+				return
 			touch_consumed[event.index] = true
 			return
 		if event.pressed and waiting_start and options_open:
@@ -2580,16 +2914,13 @@ func _input(event: InputEvent) -> void:
 			# sub-dialogs list theirs.
 			if event.position.x >= 320.0 and event.position.x <= 1140.0:
 				var line_h := dialog_label.get_line_height()
-				var text_line := int((event.position.y - 238.0) / line_h)
+				var text_line := int((event.position.y - dialog_label.position.y) / line_h)
 				if confirm_offer != "":
 					if text_line >= 1 and text_line <= 2:
 						swap_index = text_line - 1
 						_stone_choice(0)
 				elif swap_offer != "":
-					var opt_count := 1  # cancel
-					for k in ["wide", "small", "high", "sturdy"]:
-						if deck_build.get(k, 0) > 0:
-							opt_count += 1
+					var opt_count := _swap_options().size()
 					if text_line >= 1 and text_line <= opt_count:
 						swap_index = text_line - 1
 						_stone_choice(0)
@@ -2720,15 +3051,22 @@ func _physics_process(delta: float) -> void:
 	if not dialog_label.visible:
 		for ic in dialog_icons:
 			ic.visible = false
-	gameover_panel.visible = game_over
+	var show_result := game_over and Time.get_ticks_msec() >= result_show_at_msec
+	if show_result and pending_name_entry:
+		pending_name_entry = false
+		if last_rank_index >= 0:
+			_open_name_entry()
+		if fresh_button:
+			fresh_button.visible = true
+	gameover_panel.visible = show_result
 	if gameover_banner:
-		gameover_banner.visible = game_over
+		gameover_banner.visible = show_result
 	if gameover_divider:
-		gameover_divider.visible = game_over
+		gameover_divider.visible = show_result
 	if gameover_rank_label:
-		gameover_rank_label.visible = game_over
+		gameover_rank_label.visible = show_result
 	if gameover_hint_label:
-		gameover_hint_label.visible = game_over
+		gameover_hint_label.visible = show_result
 	if game_over or transitioning or stone_dialog or waiting_start or paused:
 		return
 	var grounded := player.is_on_floor()
@@ -2790,13 +3128,17 @@ func _physics_process(delta: float) -> void:
 	# blocks, thinking) longer than the window ends it. Without this the
 	# exponential gain accumulates across a whole run (852 MP in one
 	# playtest run against an E cost of 12).
-	if grounded and combo > 0 and combo_timer > 0.0:
-		combo_timer -= delta
-		if combo_timer <= 0.0:
-			_log("combo_end", {"combo": combo, "reason": "timeout"})
-			combo = 0
-			combo_timer = 0.0
-			combo_body_jumps.clear()
+	if grounded and combo > 0:
+		var window: float = p.combo_window * (1.8 if low_bonus else 1.0)
+		if absf(player.velocity.x) > p.combo_keep_speed:
+			combo_timer = window
+		elif combo_timer > 0.0:
+			combo_timer -= delta
+			if combo_timer <= 0.0:
+				_log("combo_end", {"combo": combo, "reason": "stop"})
+				combo = 0
+				combo_timer = 0.0
+				combo_body_jumps.clear()
 
 	pad_jump_held = Input.is_joy_button_pressed(0, _map_joy_button(JOY_BUTTON_A)) \
 		or Input.is_joy_button_pressed(0, _map_joy_button(JOY_BUTTON_B))

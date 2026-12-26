@@ -31,6 +31,8 @@ var reset_distance := 340.0       # next loop distance after deck reset
 var tower_rise_speed := 8.0       # deadline rise px/s, first loop
 var tower_rise_step := 2.5        # faster each loop
 var tower_rise_max := 34.0
+var reset_pushback_mp_cap := 12.0      # max MP spent on deadline pushback per loop
+var reset_pushback_sec_per_mp := 0.8   # seconds of deadline rise pushed back per MP spent
 var platform_width := 300.0
 var run_time_limit := 180.0       # sec; height within the limit is the score
 
@@ -59,6 +61,7 @@ var block_defs := {
 var mp_base := 1.0
 var combo_growth := 1.35          # MP gain = mp_base * combo_growth^(combo-1)
 var combo_window := 1.0           # sec after landing to jump again or combo ends
+var combo_keep_speed := 20.0      # px/s above which horizontal movement keeps combo alive
 var same_body_combo_limit := 2    # credited jumps per footing within one combo
 var mp_max := 36.0                # MP cap (3x the E cost); stops runaway farming
 var mp_speed_cost := 12.0         # spend to raise next loop distance
