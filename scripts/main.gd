@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-27l"
+const BUILD_TAG := "2026-12-27p"
 
 var p = ParamsScript.new()
 
@@ -26,6 +26,8 @@ var hud_time_label: Label
 var hud_time_fill: ColorRect
 var hud_mp_label: Label
 var hud_combo_label: Label
+var last_countdown_mark := -1
+var countdown_label: Label
 var selector_buttons := {}
 var selector_counts := {}
 var slider_knob: Polygon2D
@@ -76,7 +78,7 @@ var carried_rise_loop := 0
 var carried_loops := 0  # loops counted across restarts
 var cumulative_mp := 0.0  # saved MP; carrying the deck over costs 100
 var recovery_pushback_used := false  # deadline pushback once per loop
-var fresh_button: TouchScreenButton
+var fresh_button: Button
 var share_button: Button
 var last_result_time_up := false
 var dialog_nav_buttons: Array = []  # touch up/down, dialog only
@@ -637,7 +639,7 @@ func _ready() -> void:
 	pl.add_child(pause_panel)
 	pl.add_child(pause_banner)
 	pause_title_button = Button.new()
-	pause_title_button.text = "タイトルへ"
+	pause_title_button.text = "タイトルへ (A)"
 	var shared_ui_font := overlay_label.get_theme_font("font")
 	pause_title_button.add_theme_font_override("font", shared_ui_font)
 	pause_title_button.position = Vector2(540, 500)
@@ -684,6 +686,7 @@ func _hide_title_ui() -> void:
 
 
 func _show_title_ui() -> void:
+	_reset_countdown()
 	waiting_start = true
 	if play_hud_layer:
 		play_hud_layer.visible = false
@@ -1142,6 +1145,19 @@ func _build_hud() -> void:
 	hud_combo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_combo_label.visible = false
 	play_hud_layer.add_child(hud_combo_label)
+	countdown_label = Label.new()
+	countdown_label.position = Vector2(540, 2)
+	countdown_label.size = Vector2(200, 96)
+	countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	countdown_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	countdown_label.add_theme_font_override("font", load("res://assets/NotoSansJP-subset.ttf"))
+	countdown_label.add_theme_font_size_override("font_size", 56)
+	countdown_label.add_theme_constant_override("outline_size", 10)
+	countdown_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	countdown_label.pivot_offset = Vector2(100, 48)
+	countdown_label.visible = false
+	play_hud_layer.add_child(countdown_label)
 	play_hud_layer.visible = not waiting_start
 	# Block selector: three icons bottom-centre, tap/click to select.
 	var kinds := ["wide", "small", "high"]
@@ -1203,42 +1219,6 @@ func _toggle_fullscreen() -> void:
 func _selector_kind_at(pos: Vector2) -> String:
 	# emulate_mouse_from_touch is off, so Control Buttons never see
 	# touches; the selector (and Full) are hit-tested in _input instead.
-	if play_hud_layer:
-		play_hud_layer.visible = not waiting_start
-		if hud_height_label:
-			hud_height_label.text = "%.0fm" % maxf(0.0, total_height - player.position.y)
-		if hud_height_fill:
-			var h_ratio := clampf((current_platform_y - player.position.y) / maxf(next_distance, 1.0), 0.0, 1.0)
-			var bar_h := 196.0 * h_ratio
-			hud_height_fill.position = Vector2(26, 216.0 + (196.0 - bar_h))
-			hud_height_fill.size = Vector2(14, bar_h)
-		if hud_time_label:
-			var tlimit := _current_time_limit()
-			var tcol := Color(0.35, 0.90, 0.65)
-			var t_ratio := 1.0
-			if tlimit > 0.0:
-				var sec := maxi(0, int(ceilf(run_time_left)))
-				hud_time_label.text = "%d:%02d" % [sec / 60, sec % 60]
-				if run_time_left <= 10.0:
-					tcol = Color(1.0, 0.30, 0.25)
-				elif run_time_left <= 30.0:
-					tcol = Color(1.0, 0.78, 0.25)
-				t_ratio = clampf(run_time_left / tlimit, 0.0, 1.0)
-			else:
-				var esec := maxi(0, int(floorf(run_elapsed)))
-				hud_time_label.text = "∞ %d:%02d" % [esec / 60, esec % 60]
-				tcol = Color(0.45, 0.78, 1.0)
-			hud_time_label.add_theme_color_override("font_color", tcol)
-			if hud_time_fill:
-				hud_time_fill.position = Vector2(442, 38)
-				hud_time_fill.size = Vector2(396.0 * t_ratio, 10)
-				hud_time_fill.color = tcol
-		if hud_mp_label:
-			hud_mp_label.text = "MP %.1f / %.0f" % [mp, p.mp_max]
-		if hud_combo_label:
-			hud_combo_label.visible = combo > 0
-			if combo > 0:
-				hud_combo_label.text = "COMBO %d (%.1fs)" % [combo, combo_timer] if combo_timer > 0.0 else "COMBO %d" % combo
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
 		if Rect2(b.position - Vector2(10, 10),
@@ -1553,14 +1533,28 @@ func _build_touch() -> void:
 	_touch_button("デッキ回復", Vector2(520, 670),
 		func() -> void: _deck_reset(),
 		func() -> void: pass)
-	fresh_button = _touch_button("タイトルに戻る", Vector2(800, 670),
-		func() -> void:
-			if game_over:
-				_fresh_start(),
-		func() -> void: pass)
+	var jp2: Font = load("res://assets/NotoSansJP-subset.ttf")
+	share_button = Button.new()
+	share_button.text = "結果をコピー"
+	share_button.position = Vector2(400, 488)
+	share_button.size = Vector2(220, 40)
+	share_button.add_theme_font_override("font", jp2)
+	share_button.visible = false
+	share_button.pressed.connect(_copy_score_to_clipboard)
+	fresh_button = Button.new()
+	fresh_button.text = "タイトルに戻る"
+	fresh_button.position = Vector2(660, 488)
+	fresh_button.size = Vector2(220, 40)
+	fresh_button.add_theme_font_override("font", jp2)
 	fresh_button.visible = false
-	if share_button:
-		share_button.visible = false
+	fresh_button.pressed.connect(func() -> void:
+		if game_over:
+			_fresh_start())
+	var shl := CanvasLayer.new()
+	shl.layer = 4
+	shl.add_child(share_button)
+	shl.add_child(fresh_button)
+	add_child(shl)
 	_touch_button("||", Vector2(1210, 70),
 		func() -> void:
 			if waiting_start:
@@ -1607,7 +1601,34 @@ func _build_loop_deck() -> Dictionary:
 	return d
 
 
+func _reset_countdown() -> void:
+	last_countdown_mark = -1
+	if bgm:
+		bgm.pitch_scale = 1.0
+	if countdown_label:
+		countdown_label.visible = false
+
+
+func _show_countdown(text: String, urgent: bool) -> void:
+	if countdown_label == null:
+		return
+	countdown_label.text = text
+	countdown_label.size = Vector2(400, 96) if text.length() > 3 else Vector2(200, 96)
+	countdown_label.position = Vector2(440, 2) if text.length() > 3 else Vector2(540, 2)
+	countdown_label.pivot_offset = countdown_label.size * 0.5
+	countdown_label.add_theme_font_size_override("font_size", 64 if urgent else 48)
+	countdown_label.add_theme_color_override("font_color", Color(1.0, 0.38, 0.28) if urgent else Color(1.0, 0.88, 0.35))
+	countdown_label.visible = true
+	countdown_label.modulate = Color(1, 1, 1, 1)
+	countdown_label.scale = Vector2(1.35, 1.35) if urgent else Vector2(1.18, 1.18)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(countdown_label, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(countdown_label, "modulate:a", 0.0, 0.78 if urgent else 0.95).set_delay(0.12)
+
+
 func _start_run() -> void:
+	_reset_countdown()
 	if result_bg_panel:
 		result_bg_panel.visible = false
 	_close_name_entry()
@@ -2242,7 +2263,7 @@ func _build_share_text() -> String:
 	var result_str := "タイムクリア" if last_result_time_up else "GAME OVER"
 	var spd := int(round(deadline_speed_mult * 100.0))
 	var mode_str := _current_time_label() if spd >= 100 else "%s/%d%%" % [_current_time_label(), spd]
-	var height_m := int(round(total_height - player.position.y))
+	var height_m := int(round(maxf(0.0, total_height - player.position.y)))
 	return "【螺旋の塔】%dm / %d LOOP / 最大%dコンボ / モード:%s (%s)\nhttps://kt2d.github.io/spiral-tower/ #螺旋の塔 #SpiralTower" % [height_m, loop_index, best_combo, mode_str, result_str]
 
 
@@ -2262,6 +2283,10 @@ func _game_over(reason: String) -> void:
 	game_over = true
 	var is_time_up := reason == "time_up"
 	last_result_time_up = is_time_up
+	if bgm:
+		bgm.pitch_scale = 1.0
+	if is_time_up:
+		_show_countdown("TIME UP!", true)
 	if share_button:
 		share_button.text = "結果をコピー"
 		share_button.visible = not is_time_up
@@ -2289,11 +2314,11 @@ func _game_over(reason: String) -> void:
 		early_fail_streak += 1
 	else:
 		early_fail_streak = 0
-	var entries := _save_ranking(total_height - player.position.y)
+	var entries := _save_ranking(maxf(0.0, total_height - player.position.y))
 	var rank_text := _format_ranking_text(entries, 5, "【ランキング TOP5】")
 	gameover_rank_label.text = rank_text
 	gameover_rank_label.visible = true
-	var final_height := total_height - player.position.y
+	var final_height := maxf(0.0, total_height - player.position.y)
 	var spd2 := int(round(deadline_speed_mult * 100.0))
 	var t_lbl2 := "INF" if _current_time_limit() <= 0.0 else _current_time_label()
 	var mode_str2 := t_lbl2 if spd2 >= 100 else "%s / %d%%" % [t_lbl2, spd2]
@@ -2307,7 +2332,7 @@ func _game_over(reason: String) -> void:
 		_open_name_entry()
 	else:
 		_close_name_entry()
-	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "タイトルに戻るボタンでタイトルへ" if _is_touch() else "N でタイトルへ"]
+	gameover_hint_label.text = "%s で再開  /  %s  /  C でコピー" % ["Jump" if _is_touch() else "Enter", "タイトルに戻るボタンでタイトルへ" if _is_touch() else "N でタイトルへ"]
 	if deadline_speed_mult >= 0.99 and early_fail_streak >= 3:
 		gameover_hint_label.text += "\nヒント: タイトルの OPTIONS でデッドライン速度 75% も試せます"
 	elif deadline_speed_mult >= 0.99 and early_fail_streak == 2 and blocks_used == 0:
@@ -2356,6 +2381,45 @@ func _update_hud(note: String = "") -> void:
 		hud.text += "   " + hud_note.left(48)
 	else:
 		hud.text += "   Slider/Jump/Tap/Flick" if _is_touch() else "   A/D Move, Space Jump, Click Place, R Recovery"
+	if play_hud_layer:
+		play_hud_layer.visible = not waiting_start
+		var cur_h := maxf(0.0, total_height - player.position.y)
+		if hud_height_label:
+			hud_height_label.text = "%.0fm" % cur_h
+		if hud_height_fill:
+			var target_h := maxf(best_height_record, next_distance)
+			var h_ratio := clampf(cur_h / maxf(target_h, 1.0), 0.0, 1.0)
+			var bar_h := 196.0 * h_ratio
+			hud_height_fill.position = Vector2(26, 216.0 + (196.0 - bar_h))
+			hud_height_fill.size = Vector2(14, bar_h)
+			hud_height_fill.color = Color(0.98, 0.84, 0.35, 0.95) if best_height_record > 0.0 and cur_h >= best_height_record else Color(0.35, 0.85, 1.0, 0.95)
+		if hud_time_label:
+			var tlimit := _current_time_limit()
+			var tcol := Color(0.35, 0.90, 0.65)
+			var t_ratio := 1.0
+			if tlimit > 0.0:
+				var sec := maxi(0, int(ceilf(run_time_left)))
+				hud_time_label.text = "%d:%02d" % [sec / 60, sec % 60]
+				if run_time_left <= 10.0:
+					tcol = Color(1.0, 0.30, 0.25)
+				elif run_time_left <= 30.0:
+					tcol = Color(1.0, 0.78, 0.25)
+				t_ratio = clampf(run_time_left / tlimit, 0.0, 1.0)
+			else:
+				var esec := maxi(0, int(floorf(run_elapsed)))
+				hud_time_label.text = "∞ %d:%02d" % [esec / 60, esec % 60]
+				tcol = Color(0.45, 0.78, 1.0)
+			hud_time_label.add_theme_color_override("font_color", tcol)
+			if hud_time_fill:
+				hud_time_fill.position = Vector2(442, 38)
+				hud_time_fill.size = Vector2(396.0 * t_ratio, 10)
+				hud_time_fill.color = tcol
+		if hud_mp_label:
+			hud_mp_label.text = "MP %.1f / %.0f" % [mp, p.mp_max]
+		if hud_combo_label:
+			hud_combo_label.visible = combo > 0
+			if combo > 0:
+				hud_combo_label.text = "COMBO %d (%.1fs)" % [combo, combo_timer] if combo_timer > 0.0 else "COMBO %d" % combo
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
 		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind] + (" +1" if kind == active_bonus_block else "")
@@ -2381,8 +2445,8 @@ func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（ループ回数は累計）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
-	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（ループ回数は累計）/ N でタイトルへ\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開 / タイトルに戻るボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1〜3 / L・R ボタン\nデッキ回復: R / Y（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開 / N でタイトルへ\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
 
 
 func _return_to_title_from_pause() -> void:
@@ -2400,7 +2464,7 @@ func _set_paused(value: bool) -> void:
 	paused = value
 	if bgm:
 		bgm.stream_paused = paused
-	overlay_label.text = _manual_text() + "\n\n▶ %s で再開 / %s" % ["右上の ||" if _is_touch() else "P / Esc", "「タイトルへ」で戻る" if _is_touch() else "T でタイトルへ"]
+	overlay_label.text = _manual_text() + "\n\n▶ %s で再開 / %s" % ["右上の ||" if _is_touch() else "P / Esc", "「タイトルへ」で戻る" if _is_touch() else "T / A ボタンでタイトルへ"]
 	overlay_label.position = Vector2(332, 236)
 	overlay_label.size = Vector2(616, 290)
 	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -2576,6 +2640,9 @@ func _input(event: InputEvent) -> void:
 		if paused:
 			if event.button_index == JOY_BUTTON_START:
 				_set_paused(false)
+			elif btn == JOY_BUTTON_A:
+				jump_held_prev = true
+				_return_to_title_from_pause()
 			elif btn == JOY_BUTTON_Y:
 				_return_to_title_from_pause()
 			return
@@ -2690,6 +2757,11 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and share_button and share_button.visible and share_button.get_global_rect().has_point(event.position):
 			touch_consumed[event.index] = true
 			_copy_score_to_clipboard()
+			return
+		if event.pressed and fresh_button and fresh_button.visible and fresh_button.get_global_rect().has_point(event.position):
+			touch_consumed[event.index] = true
+			if game_over:
+				_fresh_start()
 			return
 		if paused:
 			if event.pressed and pause_title_button and Rect2(pause_title_button.position, pause_title_button.size).has_point(event.position):
@@ -3076,6 +3148,19 @@ func _physics_process(delta: float) -> void:
 			and (total_height - player.position.y) >= best_height_record:
 		best_line_crossed = true
 		_show_floating_notice(player.position + Vector2(0, -64), "NEW BEST!")
+	if _current_time_limit() > 0.0 and not waiting_start and not paused and not game_over:
+		var hurry_from := 30.0 if _current_time_limit() <= 60.0 else 50.0
+		if bgm:
+			var urgency := clampf(1.0 - run_time_left / hurry_from, 0.0, 1.0) if run_time_left < hurry_from else 0.0
+			bgm.pitch_scale = lerpf(1.0, 1.22, urgency)
+		var rem_ceil := int(ceilf(run_time_left))
+		if rem_ceil != last_countdown_mark and ((rem_ceil in [50, 40, 30, 20]) or (rem_ceil >= 1 and rem_ceil <= 10)):
+			last_countdown_mark = rem_ceil
+			_show_countdown(str(rem_ceil), rem_ceil <= 10)
+			if rem_ceil <= 10:
+				sfx_loop.pitch_scale = 1.6
+				sfx_loop.play()
+				sfx_loop.pitch_scale = 1.0
 	run_elapsed += delta
 	var limit := _current_time_limit()
 	if limit > 0.0:
