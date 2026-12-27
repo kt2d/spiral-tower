@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-27p"
+const BUILD_TAG := "2026-12-27q"
 
 var p = ParamsScript.new()
 
@@ -3177,6 +3177,7 @@ func _physics_process(delta: float) -> void:
 	camera.zoom = Vector2(zoom, zoom)
 	if player.position.y > kill_y:
 		_game_over("tower")
+		return
 	_update_hud()
 
 	# Ghost preview of selected block.
