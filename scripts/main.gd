@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-27e"
+const BUILD_TAG := "2026-12-27f"
 
 var p = ParamsScript.new()
 
@@ -232,7 +232,7 @@ func _ready() -> void:
 	var gpl := CanvasLayer.new()
 	gpl.layer = 1
 	time_clear_bg = TextureRect.new()
-	time_clear_bg.texture = load("res://assets/time-clear-bg.jpg")
+	time_clear_bg.texture = load("res://assets/time-clear-bg.png")
 	time_clear_bg.position = Vector2(0, 0)
 	time_clear_bg.size = Vector2(1280, 720)
 	time_clear_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
