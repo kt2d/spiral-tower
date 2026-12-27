@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-26i"
+const BUILD_TAG := "2026-12-27e"
 
 var p = ParamsScript.new()
 
@@ -33,7 +33,8 @@ var ghost: Sprite2D
 
 var deck := {}
 var deck_build := {}
-var shop_offers: Array = []
+const BASE_DECK := {"wide": 2, "small": 2, "high": 2, "sturdy": 0}
+var next_bonus_block := ""
 var selected := "wide"
 var mp := 0.0
 var combo := 0
@@ -68,10 +69,7 @@ var pad_cursor := Vector2(120, -160)
 var pad_cursor_active := false
 var transitioning := false
 var stone_dialog := false
-var shop_phase := true
 var stone_index := 1
-var swap_offer := ""
-var free_offer := ""
 var seed_overridden := false
 var carried_rise_loop := 0
 var carried_loops := 0  # loops counted across restarts
@@ -79,10 +77,6 @@ var cumulative_mp := 0.0  # saved MP; carrying the deck over costs 100
 var recovery_pushback_used := false  # deadline pushback once per loop
 var fresh_button: TouchScreenButton
 var dialog_nav_buttons: Array = []  # touch up/down, dialog only
-var free_done := false  # free offer accepted or refused this dialog
-var swap_free := false  # swap in progress is the free offer (no MP charge)
-var confirm_offer := ""  # shop addition awaiting confirmation (below deck max)
-var swap_index := 0
 var dialog_label: Label
 var overlay_label: Label
 var pause_dim: ColorRect
@@ -103,20 +97,6 @@ var gameover_hint_label: Label
 var gameover_divider: ColorRect
 var menu_layer: CanvasLayer
 var menu_index := 0
-var deck_select_layer: CanvasLayer
-var deck_select_open := false
-var deck_select_index := 0
-var custom_deck_build := {}
-var custom_deck_draft := {}
-var deck_row_count_labels: Array = []
-var deck_row_highlight_panels: Array = []
-var deck_total_label: Label
-const DECK_EDIT_KEYS := ["wide", "small", "high"]
-var deck_preset_buttons: Array = []
-var deck_minus_buttons: Array = []
-var deck_plus_buttons: Array = []
-var deck_confirm_button: Button
-var deck_close_button: Button
 const RANK_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
 var last_rank_name := "AAA"
 var last_rank_index := -1
@@ -135,6 +115,7 @@ var ranking_list_label: Label
 var ranking_rank_labels: Array = []
 var ranking_name_labels: Array = []
 var ranking_score_labels: Array = []
+var ranking_mode_labels: Array = []
 var ranking_close_button: Button
 var menu_buttons: Array = []
 var menu_help := false
@@ -183,6 +164,21 @@ var options_bgm_button: Button
 var options_swap_button: Button
 var options_close_button: Button
 var options_index := 0
+var best_height_record := 0.0
+var best_line_crossed := false
+var best_line_node: Node2D
+var deadline_speed_mult := 1.0
+var early_fail_streak := 0
+var options_speed_button: Button
+const TIME_MODES := [
+	{"id": "60s", "label": "60s", "limit": 60.0},
+	{"id": "180s", "label": "180s", "limit": 180.0},
+	{"id": "600s", "label": "600s", "limit": 600.0},
+	{"id": "inf", "label": "ENDLESS", "limit": 0.0},
+]
+var time_mode_index := 1
+var run_elapsed := 0.0
+var options_time_button: Button
 var air_peak_fall := 0.0
 var ignore_next_landing := false  # spawn settling is not a landing  # fastest fall this airborne stretch, for landing sound
 
@@ -339,11 +335,11 @@ func _ready() -> void:
 	var menu_font := load("res://assets/spiral_tower_font_48.fnt") as Font
 	if menu_font == null:
 		menu_font = load("res://assets/spiral_tower_font.fnt") as Font
-	var items := ["START GAME", "DECK SELECT", "RANKING", "OPTIONS"]
+	var items := ["START GAME", "RANKING", "OPTIONS"]
 	for i in items.size():
 		var b := Button.new()
 		b.text = items[i]
-		b.position = Vector2(420, 436 + i * 68)
+		b.position = Vector2(420, 464 + i * 72)
 		b.size = Vector2(440, 52)
 		b.clip_contents = true
 		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -362,74 +358,6 @@ func _ready() -> void:
 		menu_layer.add_child(b)
 		menu_buttons.append(b)
 	_update_menu()
-	deck_select_layer = CanvasLayer.new()
-	deck_select_layer.layer = 5
-	deck_select_layer.add_child(_make_modal_panel(Vector2(360, 165), Vector2(560, 390)))
-	var names := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
-	for i in DECK_EDIT_KEYS.size():
-		var key: String = DECK_EDIT_KEYS[i]
-		var icon := TextureRect.new()
-		icon.texture = load("res://assets/blocks/" + key + ".png")
-		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_SCALE
-		var bsize: Vector2 = p.block_defs[key].size
-		icon.size = bsize
-		icon.position = Vector2(478.0 - bsize.x * 0.5, float(214 + i * 70) + 34.0)
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		deck_select_layer.add_child(icon)
-		var lbl := Label.new()
-		lbl.text = names[key]
-		lbl.position = Vector2(408, 214 + i * 70)
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.size = Vector2(160, 48)
-		deck_select_layer.add_child(lbl)
-		var minus := Button.new()
-		minus.text = "-"
-		minus.position = Vector2(656, 220 + i * 70)
-		minus.size = Vector2(44, 44)
-		var idx := i
-		minus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], -1))
-		deck_select_layer.add_child(minus)
-		deck_minus_buttons.append(minus)
-		var cnt := Label.new()
-		cnt.position = Vector2(708, 220 + i * 70)
-		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		cnt.size = Vector2(56, 44)
-		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		deck_select_layer.add_child(cnt)
-		deck_row_count_labels.append(cnt)
-		var plus := Button.new()
-		plus.text = "+"
-		plus.position = Vector2(772, 220 + i * 70)
-		plus.size = Vector2(44, 44)
-		plus.pressed.connect(func() -> void: _adjust_deck_draft(DECK_EDIT_KEYS[idx], 1))
-		deck_select_layer.add_child(plus)
-		deck_preset_buttons.append(plus)
-		deck_plus_buttons.append(plus)
-	deck_total_label = Label.new()
-	deck_total_label.position = Vector2(360, 434)
-	deck_total_label.size = Vector2(560, 28)
-	deck_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	deck_total_label.add_theme_font_override("font", SystemFont.new())
-	deck_select_layer.add_child(deck_total_label)
-	var ok := Button.new()
-	ok.text = "決定"
-	ok.position = Vector2(460, 486)
-	ok.size = Vector2(160, 44)
-	ok.pressed.connect(_confirm_deck_select)
-	deck_select_layer.add_child(ok)
-	deck_confirm_button = ok
-	var cancel := Button.new()
-	cancel.text = "閉じる"
-	cancel.position = Vector2(660, 486)
-	cancel.size = Vector2(160, 44)
-	cancel.pressed.connect(_close_deck_select)
-	deck_select_layer.add_child(cancel)
-	deck_close_button = cancel
-	deck_select_layer.visible = false
-	add_child(deck_select_layer)
 	name_entry_layer = CanvasLayer.new()
 	name_entry_layer.layer = 6
 	var n_font := SystemFont.new()
@@ -501,11 +429,11 @@ func _ready() -> void:
 	add_child(name_entry_layer)
 	ranking_layer = CanvasLayer.new()
 	ranking_layer.layer = 5
-	ranking_layer.add_child(_make_modal_panel(Vector2(430, 110), Vector2(420, 500)))
+	ranking_layer.add_child(_make_modal_panel(Vector2(400, 110), Vector2(480, 500)))
 	var r_title := Label.new()
 	r_title.text = "【ランキング TOP10】"
-	r_title.position = Vector2(430, 134)
-	r_title.size = Vector2(420, 32)
+	r_title.position = Vector2(400, 134)
+	r_title.size = Vector2(480, 32)
 	r_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	r_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	r_title.add_theme_font_override("font", SystemFont.new())
@@ -515,8 +443,8 @@ func _ready() -> void:
 	for i in 10:
 		var ry := 180 + i * 33
 		var lb_rank := Label.new()
-		lb_rank.position = Vector2(475, ry)
-		lb_rank.size = Vector2(52, 28)
+		lb_rank.position = Vector2(424, ry)
+		lb_rank.size = Vector2(48, 28)
 		lb_rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		lb_rank.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lb_rank.add_theme_font_override("font", r_font)
@@ -524,17 +452,27 @@ func _ready() -> void:
 		ranking_layer.add_child(lb_rank)
 		ranking_rank_labels.append(lb_rank)
 		var lb_name := Label.new()
-		lb_name.position = Vector2(545, ry)
-		lb_name.size = Vector2(96, 28)
+		lb_name.position = Vector2(486, ry)
+		lb_name.size = Vector2(88, 28)
 		lb_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lb_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lb_name.add_theme_font_override("font", r_font)
 		lb_name.add_theme_font_size_override("font_size", 19)
 		ranking_layer.add_child(lb_name)
 		ranking_name_labels.append(lb_name)
+		var lb_mode := Label.new()
+		lb_mode.position = Vector2(586, ry)
+		lb_mode.size = Vector2(96, 28)
+		lb_mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lb_mode.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lb_mode.add_theme_font_override("font", r_font)
+		lb_mode.add_theme_font_size_override("font_size", 16)
+		lb_mode.add_theme_color_override("font_color", Color(0.75, 0.85, 0.95))
+		ranking_layer.add_child(lb_mode)
+		ranking_mode_labels.append(lb_mode)
 		var lb_score := Label.new()
-		lb_score.position = Vector2(660, ry)
-		lb_score.size = Vector2(128, 28)
+		lb_score.position = Vector2(690, ry)
+		lb_score.size = Vector2(120, 28)
 		lb_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		lb_score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lb_score.add_theme_font_override("font", r_font)
@@ -558,10 +496,10 @@ func _ready() -> void:
 	odim.color = Color(0.03, 0.04, 0.07, 0.78)
 	odim.mouse_filter = Control.MOUSE_FILTER_STOP
 	options_layer.add_child(odim)
-	options_layer.add_child(_make_modal_panel(Vector2(420, 190), Vector2(440, 320)))
+	options_layer.add_child(_make_modal_panel(Vector2(420, 140), Vector2(440, 440)))
 	var o_title := Label.new()
 	o_title.text = "OPTIONS"
-	o_title.position = Vector2(420, 214)
+	o_title.position = Vector2(420, 184)
 	o_title.size = Vector2(440, 32)
 	o_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	o_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -569,7 +507,7 @@ func _ready() -> void:
 	o_title.add_theme_font_size_override("font_size", 22)
 	options_layer.add_child(o_title)
 	options_bgm_button = Button.new()
-	options_bgm_button.position = Vector2(470, 268)
+	options_bgm_button.position = Vector2(470, 238)
 	options_bgm_button.size = Vector2(340, 48)
 	options_bgm_button.add_theme_font_override("font", SystemFont.new())
 	options_bgm_button.pressed.connect(func() -> void:
@@ -579,16 +517,28 @@ func _ready() -> void:
 		_update_options_buttons())
 	options_layer.add_child(options_bgm_button)
 	options_swap_button = Button.new()
-	options_swap_button.position = Vector2(470, 334)
+	options_swap_button.position = Vector2(470, 304)
 	options_swap_button.size = Vector2(340, 48)
 	options_swap_button.add_theme_font_override("font", SystemFont.new())
 	options_swap_button.pressed.connect(func() -> void:
 		swap_abxy = not swap_abxy
 		_update_options_buttons())
 	options_layer.add_child(options_swap_button)
+	options_speed_button = Button.new()
+	options_speed_button.position = Vector2(470, 370)
+	options_speed_button.size = Vector2(340, 44)
+	options_speed_button.add_theme_font_override("font", SystemFont.new())
+	options_speed_button.pressed.connect(_cycle_deadline_speed)
+	options_layer.add_child(options_speed_button)
+	options_time_button = Button.new()
+	options_time_button.position = Vector2(470, 424)
+	options_time_button.size = Vector2(340, 44)
+	options_time_button.add_theme_font_override("font", SystemFont.new())
+	options_time_button.pressed.connect(_cycle_time_mode)
+	options_layer.add_child(options_time_button)
 	options_close_button = Button.new()
 	options_close_button.text = "閉じる"
-	options_close_button.position = Vector2(550, 428)
+	options_close_button.position = Vector2(550, 482)
 	options_close_button.size = Vector2(180, 44)
 	options_close_button.add_theme_font_override("font", SystemFont.new())
 	options_close_button.pressed.connect(_close_options_panel)
@@ -736,15 +686,33 @@ func _map_joy_button(btn: int) -> int:
 	return btn
 
 
+func _current_time_limit() -> float:
+	return float(TIME_MODES[time_mode_index].limit)
+
+
+func _current_time_label() -> String:
+	return str(TIME_MODES[time_mode_index].label)
+
+
+func _cycle_time_mode() -> void:
+	time_mode_index = (time_mode_index + 1) % TIME_MODES.size()
+	_update_options_buttons()
+	_refresh_options_selection()
+
+
 func _update_options_buttons() -> void:
 	if options_bgm_button:
 		options_bgm_button.text = "BGM : " + ("ON" if bgm_on else "OFF")
 	if options_swap_button:
 		options_swap_button.text = "AB / XY 入替 (Switch) : " + ("ON" if swap_abxy else "OFF")
+	if options_speed_button:
+		options_speed_button.text = "DEADLINE SPEED : %d%%" % int(round(deadline_speed_mult * 100.0))
+	if options_time_button:
+		options_time_button.text = "TIME MODE : " + _current_time_label()
 
 
 func _options_buttons() -> Array:
-	return [options_bgm_button, options_swap_button, options_close_button]
+	return [options_bgm_button, options_swap_button, options_speed_button, options_time_button, options_close_button]
 
 
 func _refresh_options_selection() -> void:
@@ -764,8 +732,25 @@ func _activate_options_index() -> void:
 		1:
 			swap_abxy = not swap_abxy
 		2:
+			_cycle_deadline_speed()
+			return
+		3:
+			_cycle_time_mode()
+			return
+		4:
 			_close_options_panel()
 			return
+	_update_options_buttons()
+	_refresh_options_selection()
+
+
+func _cycle_deadline_speed() -> void:
+	if deadline_speed_mult >= 0.99:
+		deadline_speed_mult = 0.75
+	elif deadline_speed_mult >= 0.74:
+		deadline_speed_mult = 0.5
+	else:
+		deadline_speed_mult = 1.0
 	_update_options_buttons()
 	_refresh_options_selection()
 
@@ -796,15 +781,9 @@ func _menu_choose(idx: int) -> void:
 		0:
 			_hide_title_ui()
 		1:
-			_open_deck_select()
-		2:
 			_open_ranking_panel()
-		3:
+		2:
 			_open_options_panel()
-
-func _draft_total() -> int:
-	return int(custom_deck_draft.get("wide", 0)) + int(custom_deck_draft.get("small", 0)) + int(custom_deck_draft.get("high", 0))
-
 
 func _make_modal_panel(pos: Vector2, sz: Vector2) -> Panel:
 	var panel := Panel.new()
@@ -817,70 +796,6 @@ func _make_modal_panel(pos: Vector2, sz: Vector2) -> Panel:
 	st.set_corner_radius_all(6)
 	panel.add_theme_stylebox_override("panel", st)
 	return panel
-
-
-func _open_deck_select() -> void:
-	if menu_layer:
-		menu_layer.visible = false
-	deck_select_open = true
-	menu_help = false
-	if overlay_label:
-		overlay_label.visible = false
-	var base: Dictionary = custom_deck_build if not custom_deck_build.is_empty() else (deck_build if not deck_build.is_empty() else _random_deck())
-	custom_deck_draft = {"wide": int(base.get("wide", 0)), "small": int(base.get("small", 0)), "high": int(base.get("high", 0)), "sturdy": 0}
-	deck_select_index = 0
-	if deck_select_layer:
-		deck_select_layer.visible = true
-	_update_deck_select_ui()
-
-
-func _close_deck_select() -> void:
-	if waiting_start and menu_layer:
-		menu_layer.visible = true
-	deck_select_open = false
-	if deck_select_layer:
-		deck_select_layer.visible = false
-
-
-func _adjust_deck_draft(kind: String, delta: int) -> void:
-	var cur := int(custom_deck_draft.get(kind, 0))
-	var total := _draft_total()
-	if delta > 0:
-		if total >= p.deck_total:
-			return
-		custom_deck_draft[kind] = cur + 1
-	elif delta < 0:
-		if cur <= 0 or total <= 1:
-			return
-		custom_deck_draft[kind] = cur - 1
-	_update_deck_select_ui()
-
-
-func _randomize_deck_draft() -> void:
-	var r: Dictionary = _random_deck()
-	custom_deck_draft = {"wide": int(r.get("wide", 0)), "small": int(r.get("small", 0)), "high": int(r.get("high", 0)), "sturdy": 0}
-	_update_deck_select_ui()
-
-
-func _confirm_deck_select() -> void:
-	custom_deck_draft["sturdy"] = 0
-	custom_deck_build = custom_deck_draft.duplicate()
-	deck_build = custom_deck_build.duplicate()
-	deck = deck_build.duplicate()
-	_log("deck_custom_confirm", {"deck_build": deck_build.duplicate()})
-	_update_hud()
-	_close_deck_select()
-
-
-func _update_deck_select_ui() -> void:
-	for i in DECK_EDIT_KEYS.size():
-		var kind: String = DECK_EDIT_KEYS[i]
-		if i < deck_row_count_labels.size():
-			deck_row_count_labels[i].text = str(int(custom_deck_draft.get(kind, 0)))
-		if i < deck_row_highlight_panels.size():
-			deck_row_highlight_panels[i].visible = (i == deck_select_index)
-	if deck_total_label:
-		deck_total_label.text = "TOTAL: %d / %d" % [_draft_total(), p.deck_total]
 
 
 func _open_log() -> void:
@@ -1230,16 +1145,23 @@ func _selector_kind_at(pos: Vector2) -> String:
 			hud_height_fill.position = Vector2(26, 216.0 + (196.0 - bar_h))
 			hud_height_fill.size = Vector2(14, bar_h)
 		if hud_time_label:
-			var sec := maxi(0, int(ceilf(run_time_left)))
-			hud_time_label.text = "%d:%02d" % [sec / 60, sec % 60]
+			var tlimit := _current_time_limit()
 			var tcol := Color(0.35, 0.90, 0.65)
-			if run_time_left <= 10.0:
-				tcol = Color(1.0, 0.30, 0.25)
-			elif run_time_left <= 30.0:
-				tcol = Color(1.0, 0.78, 0.25)
+			var t_ratio := 1.0
+			if tlimit > 0.0:
+				var sec := maxi(0, int(ceilf(run_time_left)))
+				hud_time_label.text = "%d:%02d" % [sec / 60, sec % 60]
+				if run_time_left <= 10.0:
+					tcol = Color(1.0, 0.30, 0.25)
+				elif run_time_left <= 30.0:
+					tcol = Color(1.0, 0.78, 0.25)
+				t_ratio = clampf(run_time_left / tlimit, 0.0, 1.0)
+			else:
+				var esec := maxi(0, int(floorf(run_elapsed)))
+				hud_time_label.text = "∞ %d:%02d" % [esec / 60, esec % 60]
+				tcol = Color(0.45, 0.78, 1.0)
 			hud_time_label.add_theme_color_override("font_color", tcol)
 			if hud_time_fill:
-				var t_ratio := clampf(run_time_left / maxf(p.run_time_limit, 1.0), 0.0, 1.0)
 				hud_time_fill.position = Vector2(442, 38)
 				hud_time_fill.size = Vector2(396.0 * t_ratio, 10)
 				hud_time_fill.color = tcol
@@ -1549,19 +1471,13 @@ func _build_touch() -> void:
 	dialog_nav_buttons.append(_touch_button("", Vector2(155, 480),
 		func() -> void:
 			if stone_dialog:
-				if swap_offer != "" or confirm_offer != "":
-					swap_index = maxi(swap_index - 1, 0)
-				else:
-					stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
+				stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
 				_refresh_stone_dialog(),
 		func() -> void: pass, Vector2.UP, 42.0, false))
 	dialog_nav_buttons.append(_touch_button("", Vector2(155, 670),
 		func() -> void:
 			if stone_dialog:
-				if swap_offer != "" or confirm_offer != "":
-					swap_index = mini(swap_index + 1, maxi(_swap_options().size() - 1, 0))
-				else:
-					stone_index = (stone_index + 1) % _stone_entry_count()
+				stone_index = (stone_index + 1) % _stone_entry_count()
 				_refresh_stone_dialog(),
 		func() -> void: pass, Vector2.DOWN, 42.0, false))
 	for b in dialog_nav_buttons:
@@ -1603,13 +1519,21 @@ func _touch_place() -> void:
 func _fresh_start() -> void:
 	# No carry-over at all: new random deck, deadline speed and saved
 	# MP reset. The local ranking is a record and stays.
-	deck_build = {}
+	next_bonus_block = ""
+	deck_build = BASE_DECK.duplicate()
 	carried_rise_loop = 0
 	carried_loops = 0
 	cumulative_mp = 0.0
 	_start_run()
 	game_over = false
 	_show_title_ui()
+
+
+func _build_loop_deck() -> Dictionary:
+	var d := BASE_DECK.duplicate()
+	if next_bonus_block in ["wide", "small", "high"]:
+		d[next_bonus_block] += 1
+	return d
 
 
 func _start_run() -> void:
@@ -1620,10 +1544,9 @@ func _start_run() -> void:
 	for c in get_children():
 		if c.is_in_group("world"):
 			c.queue_free()
-	if deck_build.is_empty():
-		deck_build = custom_deck_build.duplicate() if not custom_deck_build.is_empty() else _random_deck()
-		_log("deck_build", deck_build.duplicate())
-	deck = deck_build.duplicate()
+	next_bonus_block = ""
+	deck_build = BASE_DECK.duplicate()
+	deck = _build_loop_deck()
 	mp = 0.0
 	combo = 0
 	combo_timer = 0.0
@@ -1636,7 +1559,34 @@ func _start_run() -> void:
 	if not seed_overridden:
 		p.board_seed = randi()
 	total_height = 0.0
-	run_time_left = p.run_time_limit
+	best_height_record = 0.0
+	best_line_crossed = false
+	var top_entries := _load_ranking()
+	if not top_entries.is_empty():
+		best_height_record = float(top_entries[0].get("score", 0.0))
+	if best_line_node and is_instance_valid(best_line_node):
+		best_line_node.queue_free()
+	best_line_node = null
+	if best_height_record > 0.0:
+		best_line_node = Node2D.new()
+		best_line_node.add_to_group("world")
+		best_line_node.position = Vector2(0, total_height - best_height_record)
+		for dx in range(-580, 580, 32):
+			var dash := ColorRect.new()
+			dash.color = Color(0.98, 0.84, 0.35, 0.65)
+			dash.position = Vector2(dx, 0)
+			dash.size = Vector2(18, 2)
+			best_line_node.add_child(dash)
+		var bl := Label.new()
+		bl.text = "BEST %.0fm" % best_height_record
+		bl.position = Vector2(-560, -24)
+		bl.add_theme_font_override("font", SystemFont.new())
+		bl.add_theme_font_size_override("font_size", 14)
+		bl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.48))
+		best_line_node.add_child(bl)
+		add_child(best_line_node)
+	run_time_left = _current_time_limit()
+	run_elapsed = 0.0
 	transitioning = false
 	stone_dialog = false
 	_set_dialog_nav_visible(false)
@@ -1889,9 +1839,7 @@ func _deck_reset() -> void:
 	if game_over or waiting_start or stone_dialog or transitioning or paused:
 		return
 	# Sturdy is one per loop and does not come back on deck reset.
-	var sturdy_left: int = deck.sturdy
-	deck = deck_build.duplicate()
-	deck.sturdy = mini(sturdy_left, deck_build.sturdy)
+	deck = _build_loop_deck()
 	# The current goal is already placed; the shorter distance applies
 	# to the next loop, overriding stage progression there.
 	pending_next_distance = p.reset_distance
@@ -1925,30 +1873,7 @@ func _deck_reset() -> void:
 	_update_hud("デッキ回復。次ループが短くなります" + note)
 
 
-func _random_deck() -> Dictionary:
-	# Per-kind caps are abolished (only the deck_max total remains), so
-	# each of the deck_total initial slots is drawn freely from the
-	# three kinds. Sturdy/Keystone is abolished and never appears.
-	var kinds := ["wide", "small", "high"]
-	var build := {"wide": 0, "small": 0, "high": 0, "sturdy": 0}
-	for i in p.deck_total:
-		build[kinds[randi() % kinds.size()]] += 1
-	return build
-
-
-func _shop_discard(offer: String) -> String:
-	# The block given up in a shop swap: first held kind other than
-	# the offer, in Wide/Small/High/Sturdy order. Shown in the dialog.
-	for k in ["wide", "small", "high", "sturdy"]:
-		if k != offer and deck_build.get(k, 0) > 0:
-			return k
-	return ""
-
-
 func _deadline_start_y() -> float:
-	# Deadline start is drawn up by the deck's jump power: a Hop-heavy
-	# deck leaves less thinking time at stage start. Applies to the
-	# first loop too (deck_build carries over game over).
 	var jump_power := 0.0
 	for k in deck_build:
 		jump_power += deck_build[k] * p.block_defs[k].jump_mult
@@ -1960,11 +1885,7 @@ func _deck_total() -> int:
 
 
 func _stone_entry_count() -> int:
-	# 4 height choices + (free accept / refuse / reroll while the free
-	# offer is unresolved) + 3 purchase offers.
-	if shop_phase:
-		return 3 if not free_done else shop_offers.size() + 1
-	return 5  # 4 height choices + close (standard height)
+	return 5
 
 
 func _set_dialog_nav_visible(value: bool) -> void:
@@ -1973,35 +1894,18 @@ func _set_dialog_nav_visible(value: bool) -> void:
 
 
 func _open_stone_dialog() -> void:
-	stone_dialog = true
-	_set_dialog_nav_visible(true)
-	shop_phase = true
-	stone_index = 0
-	shop_offers = []
-	var kinds := ["wide", "small", "high"]
-	kinds.shuffle()
-	shop_offers = kinds
-	free_offer = kinds[randi() % kinds.size()]
-	free_done = false
-	swap_free = false
-	confirm_offer = ""
-	swap_offer = ""
-	stone_stick_dir = 0
+	# Speedrun flow: no dialog, split + bonus, straight to next loop.
+	stone_dialog = false
+	var split_sec := float(Time.get_ticks_msec() - loop_start_msec) / 1000.0
+	var bonus_kinds := ["wide", "small", "high"]
+	next_bonus_block = bonus_kinds[randi() % bonus_kinds.size()]
+	var bnames := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
+	pending_next_distance = minf(_progression_distance(loop_index + 1) + 60.0, 560.0)
+	low_bonus = false
 	sfx_loop.play()
-	_refresh_stone_dialog()
-	dialog_label.visible = true
-	_log("stone_dialog", {"mp": mp})
-
-
-func _swap_options() -> Array:
-	if confirm_offer != "":
-		return ["confirm", "cancel"]
-	var opts: Array = []
-	for k in ["wide", "small", "high", "sturdy"]:
-		if k != swap_offer and deck_build.get(k, 0) > 0:
-			opts.append(k)
-	opts.append("cancel")
-	return opts
+	_log("stone_clear", {"split_sec": split_sec, "bonus": next_bonus_block, "mp": mp})
+	_complete_loop()
+	_show_floating_notice(player.position + Vector2(0, -72), "CLEAR %.1fs  /  %s +1" % [split_sec, bnames[next_bonus_block]])
 
 
 func _refresh_stone_dialog() -> void:
@@ -2010,56 +1914,7 @@ func _refresh_stone_dialog() -> void:
 	for ic in dialog_icons:
 		ic.visible = false
 	if dialog_banner:
-		var use_shop := shop_phase or confirm_offer != "" or swap_offer != ""
-		dialog_banner.texture = load("res://assets/banner-shop.png" if use_shop else "res://assets/banner-next-stage.png")
-	if confirm_offer != "":
-		var names0 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
-		var text0: String = "追加の確認 (%s を追加 MP%.0f)\n" % [names0[confirm_offer], p.shop_costs[confirm_offer]]
-		text0 += ("> " if swap_index == 0 else "  ") + "追加する\n"
-		text0 += ("> " if swap_index == 1 else "  ") + "キャンセル\n"
-		dialog_label.text = text0
-		return
-	if swap_offer != "":
-		var names := {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}
-		var text2: String = "入れ替えるブロックを選択 (%s を%s)\n" % [names[swap_offer], "無料で追加" if swap_free else "追加"]
-		var opts := _swap_options()
-		for i in opts.size():
-			var label: String = "キャンセル" if opts[i] == "cancel" else "%s x%d を外す" % [names[opts[i]], deck_build[opts[i]]]
-			text2 += ("> " if i == swap_index else "  ") + label + "\n"
-		dialog_label.text = text2
-		return
-	if shop_phase and not free_done:
-		var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
-		var descs := {"wide": "広い・すべる・6秒", "small": "標準・安定・4秒", "high": "高跳び1.35倍・3秒", "sturdy": "超耐久・ほぼ不壊"}
-		var text := "ボーナスブロック  MP %.1f  (デッキ %d/%d)\n" % [mp, _deck_total(), p.deck_max]
-		text += ("> " if stone_index == 0 else "  ") + "受け取る -> %s（%s）%s\n" % [names3[free_offer], descs[free_offer], " [要交換]" if _deck_total() >= p.deck_max else ""]
-		text += ("> " if stone_index == 1 else "  ") + "受け取らない（ショップへ）\n"
-		text += ("> " if stone_index == 2 else "  ") + "再抽選する (MP%.0f)\n" % p.shop_reroll_cost
-		dialog_label.text = text
-		var lh := float(dialog_label.get_line_height())
-		var ic0: TextureRect = dialog_icons[0]
-		ic0.texture = load("res://assets/blocks/" + free_offer + ".png")
-		ic0.position = Vector2(885.0, dialog_label.position.y + maxf(lh, 32.0) + 4.0)
-		ic0.visible = true
-		return
-	if shop_phase:
-		var names3 := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
-		var descs := {"wide": "広い・すべる・6秒", "small": "標準・安定・4秒", "high": "高跳び1.35倍・3秒", "sturdy": "超耐久・ほぼ不壊"}
-		var text := "ショップ  MP %.1f  (デッキ %d/%d)\n" % [mp, _deck_total(), p.deck_max]
-		for i in shop_offers.size():
-			var ok: String = shop_offers[i]
-			text += ("> " if i == stone_index else "  ") + "%s (MP%.0f) %s\n" % [names3[ok], p.shop_costs[ok], descs[ok]]
-		text += ("> " if shop_offers.size() == stone_index else "  ") + "次へ（ゴール高さ選択）\n"
-		dialog_label.text = text
-		var lh := float(dialog_label.get_line_height())
-		for i in shop_offers.size():
-			if i >= dialog_icons.size():
-				break
-			var ic: TextureRect = dialog_icons[i]
-			ic.texture = load("res://assets/blocks/" + shop_offers[i] + ".png")
-			ic.position = Vector2(885.0, dialog_label.position.y + float(1 + i) * lh + 4.0)
-			ic.visible = true
-		return
+		dialog_banner.texture = load("res://assets/banner-next-stage.png")
 	var base := _progression_distance(loop_index + 1)
 	var lines := [
 		"低く %.0fpx (MP6) 次ループ コンボ窓1.8倍・MP獲得1.5倍" % base,
@@ -2067,101 +1922,24 @@ func _refresh_stone_dialog() -> void:
 		"高く %.0fpx (MP12)" % minf(base + 120.0, 560.0),
 		"限界 560px (MP20)",
 	]
+	var bnames := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 	var text := "魔法石  MP %.1f  次のゴール高さを選択 (%s)\n" % [mp, "項目をタップ" if _is_touch() else "上下キー + Enter"]
+	text += "次ステージボーナス: %s +1（次ステージ限定）\n" % bnames.get(next_bonus_block, "")
 	for i in 4:
 		text += ("> " if i == stone_index else "  ") + lines[i] + "\n"
 	text += ("> " if stone_index == 4 else "  ") + "閉じる（標準の高さで進む）\n"
 	dialog_label.text = text
+	if next_bonus_block != "" and dialog_icons.size() > 0:
+		var lh := float(dialog_label.get_line_height())
+		var ic0: TextureRect = dialog_icons[0]
+		ic0.texture = load("res://assets/blocks/" + next_bonus_block + ".png")
+		ic0.position = Vector2(885.0, dialog_label.position.y + lh + 4.0)
+		ic0.visible = true
 
 
 func _stone_choice(n: int) -> void:
-	if confirm_offer != "":
-		if swap_index == 0:
-			mp -= p.shop_costs[confirm_offer]
-			deck_build[confirm_offer] += 1
-			_log("shop_add", {"offer": confirm_offer, "mp": mp})
-		confirm_offer = ""
-		_refresh_stone_dialog()
-		return
-	if swap_offer != "":
-		var opts := _swap_options()
-		var pick: String = opts[clampi(swap_index, 0, opts.size() - 1)]
-		if pick != "cancel":
-			if not swap_free:
-				mp -= p.shop_costs[swap_offer]
-			deck_build[pick] -= 1
-			deck_build[swap_offer] += 1
-			_log("shop_swap", {"discard": pick, "offer": swap_offer,
-				"free": swap_free, "mp": mp})
-			if swap_free:
-				free_done = true
-		swap_offer = ""
-		swap_free = false
-		stone_index = mini(stone_index, _stone_entry_count() - 1)
-		_refresh_stone_dialog()
-		return
-	if shop_phase:
-		if n == _stone_entry_count():
-			shop_phase = false
-			stone_index = 1
-			_refresh_stone_dialog()
-			return
-		var entry := n - 1  # 0-based shop entry
-		if not free_done and entry < 3:
-			if entry == 0:
-				# Free offer: unconditional below the deck max; at the
-				# max it becomes a swap, still with no MP charge.
-				if _deck_total() < p.deck_max:
-					deck_build[free_offer] += 1
-					free_done = true
-					_log("shop_free", {"offer": free_offer, "mp": mp})
-					stone_index = 0
-				else:
-					swap_offer = free_offer
-					swap_free = true
-					swap_index = 0
-				_refresh_stone_dialog()
-				return
-			if entry == 1:
-				free_done = true
-				_log("shop_free_refuse", {"offer": free_offer, "mp": mp})
-				stone_index = 0
-				_refresh_stone_dialog()
-				return
-			# Reroll the free offer for MP; always a different kind so
-			# the reroll visibly does something.
-			if mp < p.shop_reroll_cost:
-				sfx_denied.play()
-				dialog_label.text += "\nMP が足りません"
-				return
-			mp -= p.shop_reroll_cost
-			var others := ["wide", "small", "high"]
-			others.erase(free_offer)
-			free_offer = others[randi() % others.size()]
-			_log("shop_reroll", {"offer": free_offer, "mp": mp})
-			_refresh_stone_dialog()
-			return
-		# Purchase: pay MP; below the deck max just an addition
-		# confirmation, at the max a swap.
-		var offer: String = shop_offers[entry]
-		if mp < p.shop_costs[offer]:
-			sfx_denied.play()
-			dialog_label.text += "\nMP が足りません"
-			return
-		if _deck_total() < p.deck_max:
-			# Below the deck max there is nothing to swap out: just an
-			# addition confirmation (with cancel), no swap dialog.
-			confirm_offer = offer
-			swap_index = 0
-			_refresh_stone_dialog()
-			return
-		swap_offer = offer
-		swap_free = false
-		swap_index = 0
-		_refresh_stone_dialog()
-		return
 	if n == 5:
-		n = 2  # close without choosing: standard height, no MP
+		n = 2
 	var costs := {1: 6.0, 2: 0.0, 3: 12.0, 4: 20.0}
 	var adds := {1: 0.0, 2: 60.0, 3: 120.0, 4: 9999.0}
 	if mp < costs[n]:
@@ -2169,11 +1947,10 @@ func _stone_choice(n: int) -> void:
 		dialog_label.text += "\nMP が足りません"
 		return
 	mp -= costs[n]
-	# The confirm press (Space / pad A) must not become a jump on resume.
 	jump_held_prev = true
 	low_bonus = n == 1
 	pending_next_distance = minf(_progression_distance(loop_index + 1) + adds[n], 560.0)
-	_log("stone_choice", {"choice": n, "mp": mp})
+	_log("stone_choice", {"choice": n, "mp": mp, "bonus": next_bonus_block})
 	stone_dialog = false
 	_set_dialog_nav_visible(false)
 	dialog_label.visible = false
@@ -2187,6 +1964,8 @@ func _complete_loop() -> void:
 	loop_index += 1
 	var completed_distance := current_platform_y - target_platform.position.y
 	total_height += completed_distance
+	if best_line_node and is_instance_valid(best_line_node):
+		best_line_node.position.y = total_height - best_height_record
 	# Direction is fixed left to right: shift the world so the platform
 	# the player stands on comes back to the bottom-left, and pan the
 	# camera to the new framing (background rotation feel comes later).
@@ -2212,7 +1991,8 @@ func _complete_loop() -> void:
 		else _progression_distance(loop_index)
 	pending_next_distance = -1.0
 	# Refill deck each loop from the current build.
-	deck = deck_build.duplicate()
+	deck = _build_loop_deck()
+	next_bonus_block = ""
 	recovery_pushback_used = false
 	pad_cursor = Vector2(player.position.x + 120.0, current_platform_y - 160.0)
 	kill_y = _deadline_start_y()
@@ -2244,9 +2024,9 @@ func _load_ranking() -> Array:
 					var nm := str(item.get("name", "---")).to_upper().substr(0, 3)
 					while nm.length() < 3:
 						nm += "-"
-					result.append({"name": nm, "score": float(item.get("score", 0.0))})
+					result.append({"name": nm, "score": float(item.get("score", 0.0)), "mode": str(item.get("mode", "100%"))})
 				elif item is float or item is int:
-					result.append({"name": "---", "score": float(item)})
+					result.append({"name": "---", "score": float(item), "mode": "100%"})
 	result.sort_custom(func(a, b): return a.score > b.score)
 	return result.slice(0, 10)
 
@@ -2259,7 +2039,10 @@ func _write_ranking(entries: Array) -> void:
 
 func _save_ranking(height: float) -> Array:
 	var entries := _load_ranking()
-	var new_entry := {"name": last_rank_name, "score": height}
+	var spd := int(round(deadline_speed_mult * 100.0))
+	var t_lbl := "INF" if _current_time_limit() <= 0.0 else _current_time_label()
+	var mode_str := t_lbl if spd >= 100 else "%s/%d%%" % [t_lbl, spd]
+	var new_entry := {"name": last_rank_name, "score": height, "mode": mode_str}
 	entries.append(new_entry)
 	entries.sort_custom(func(a, b): return a.score > b.score)
 	entries = entries.slice(0, 10)
@@ -2274,7 +2057,7 @@ func _format_ranking_text(entries: Array, max_count: int, title: String) -> Stri
 		return t + "\n\nまだ記録がありません"
 	for i in mini(entries.size(), max_count):
 		var e: Dictionary = entries[i]
-		t += "\n%2d.  %s   %6.0f" % [i + 1, str(e.get("name", "---")), float(e.get("score", 0.0))]
+		t += "\n%2d.  %s  %-4s  %6.0f" % [i + 1, str(e.get("name", "---")), str(e.get("mode", "100%")), float(e.get("score", 0.0))]
 	return t
 
 
@@ -2337,10 +2120,13 @@ func _open_ranking_panel() -> void:
 			var e: Dictionary = entries[i]
 			ranking_rank_labels[i].text = "%d." % (i + 1)
 			ranking_name_labels[i].text = str(e.get("name", "---"))
+			ranking_mode_labels[i].text = str(e.get("mode", "100%"))
+			ranking_mode_labels[i].add_theme_color_override("font_color", Color(1, 1, 1) if str(e.get("mode", "100%")) == "100%" else Color(0.65, 0.85, 0.95))
 			ranking_score_labels[i].text = "%.0f" % float(e.get("score", 0.0))
 		else:
 			ranking_rank_labels[i].text = ""
 			ranking_name_labels[i].text = ""
+			ranking_mode_labels[i].text = ""
 			ranking_score_labels[i].text = ""
 	if ranking_layer:
 		ranking_layer.visible = true
@@ -2380,6 +2166,10 @@ func _game_over(reason: String) -> void:
 		gameover_panel.texture = load("res://assets/pause-panel.png" if is_time_up else "res://assets/gameover-panel.png")
 	if gameover_banner:
 		gameover_banner.texture = load("res://assets/banner-result.png" if is_time_up else "res://assets/banner-gameover.png")
+	if reason == "tower" and loop_index == 0:
+		early_fail_streak += 1
+	else:
+		early_fail_streak = 0
 	var entries := _save_ranking(total_height - player.position.y)
 	var rank_text := _format_ranking_text(entries, 5, "【ランキング TOP5】")
 	gameover_rank_label.text = rank_text
@@ -2391,6 +2181,12 @@ func _game_over(reason: String) -> void:
 	else:
 		_close_name_entry()
 	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "最初からボタンでタイトルへ" if _is_touch() else "N でタイトルへ"]
+	if deadline_speed_mult >= 0.99 and early_fail_streak >= 3:
+		gameover_hint_label.text += "\nヒント: タイトルの OPTIONS でデッドライン速度 75% も試せます"
+	elif deadline_speed_mult >= 0.99 and early_fail_streak == 2 and blocks_used == 0:
+		gameover_hint_label.text += "\nヒント: 足場ブロックを置いて高さを稼ぐと安定します"
+	elif deadline_speed_mult >= 0.99 and early_fail_streak == 1 and best_combo <= 1:
+		gameover_hint_label.text += "\nヒント: 動き続けてジャンプを繋ぐと MP が溜まりやすくなります"
 	gameover_hint_label.visible = true
 	gameover_divider.visible = true
 	if fresh_button:
@@ -2458,8 +2254,8 @@ func _snapped_mouse(screen_pos: Vector2 = Vector2.INF) -> Vector2:
 
 func _manual_text() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\nショップ/魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（デッキ引き継ぎ、ループ回数は累計）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
-	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y・十字キー上（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（デッキ引き継ぎ、ループ回数は累計）/ N でタイトルへ\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+		return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: 左下のスライダー (指を離さず左右)\nジャンプ: 右下の Jump / 右下全体 (Space)\nブロック配置: 中央〜上をタップ\nブロック変更: 左右フリック / セレクターをタップ\n魔法石: 項目を直接タップ、または左の上下ボタン+Jumpで決定\nデッキ回復: デッキ回復 (R、デッドライン押し戻しは1ループ1回)\nポーズ: 右上の || (P)\nゲームオーバー後: Jump で再開（ループ回数は累計）/ 最初からボタン\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
+	return "螺旋の塔 (build " + BUILD_TAG + ")\n\n移動: A/D / 左スティック・十字キー\nジャンプ: Space / A・B ボタン\nブロック配置: クリック / 右スティック + X\nブロック変更: 1-3 / L・R ボタン\nデッキ回復: R / Y（デッドライン押し戻しは1ループ1回）\nポーズ: P・Esc / Start、全画面: Select、BGM: M\nゲームオーバー後: Enter で再開（ループ回数は累計）/ N でタイトルへ\n\n制限時間内に高く登る。赤いラインに追いつかれると終わり。高度ランキングは端末に保存。"
 
 
 func _return_to_title_from_pause() -> void:
@@ -2516,10 +2312,7 @@ func _input(event: InputEvent) -> void:
 		elif event.axis_value < -0.6:
 			ddir = -1
 		if ddir != 0 and ddir != stone_stick_dir:
-			if swap_offer != "" or confirm_offer != "":
-				swap_index = clampi(swap_index + ddir, 0, maxi(_swap_options().size() - 1, 0))
-			else:
-				stone_index = (stone_index + ddir + _stone_entry_count()) % _stone_entry_count()
+			stone_index = (stone_index + ddir + _stone_entry_count()) % _stone_entry_count()
 			_refresh_stone_dialog()
 		stone_stick_dir = ddir
 		return
@@ -2531,10 +2324,7 @@ func _input(event: InputEvent) -> void:
 		elif event.axis_value < -0.6:
 			dir = -1
 		if dir != 0 and dir != stone_stick_dir:
-			if swap_offer != "" or confirm_offer != "":
-				swap_index = clampi(swap_index + dir, 0, maxi(_swap_options().size() - 1, 0))
-			else:
-				stone_index = (stone_index + dir + _stone_entry_count()) % _stone_entry_count()
+			stone_index = (stone_index + dir + _stone_entry_count()) % _stone_entry_count()
 			_refresh_stone_dialog()
 		stone_stick_dir = dir
 		return
@@ -2585,10 +2375,10 @@ func _input(event: InputEvent) -> void:
 					KEY_ESCAPE:
 						_close_options_panel()
 					KEY_UP, KEY_W:
-						options_index = (options_index + 2) % 3
+						options_index = (options_index + 4) % 5
 						_refresh_options_selection()
 					KEY_DOWN, KEY_S:
-						options_index = (options_index + 1) % 3
+						options_index = (options_index + 1) % 5
 						_refresh_options_selection()
 					KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 						_activate_options_index()
@@ -2596,69 +2386,31 @@ func _input(event: InputEvent) -> void:
 			if ranking_open and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 				_close_ranking_panel()
 				return
-			if deck_select_open:
-				match event.keycode:
-					KEY_UP, KEY_W:
-						deck_select_index = (deck_select_index + 2) % 3
-						_update_deck_select_ui()
-					KEY_DOWN, KEY_S:
-						deck_select_index = (deck_select_index + 1) % 3
-						_update_deck_select_ui()
-					KEY_LEFT, KEY_A:
-						_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], -1)
-					KEY_RIGHT, KEY_D:
-						_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], 1)
-					KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-						_confirm_deck_select()
-					KEY_ESCAPE:
-						_close_deck_select()
-				return
 			match event.keycode:
 				KEY_UP, KEY_W:
-					menu_index = (menu_index + 3) % 4
+					menu_index = (menu_index + 2) % 3
 					_update_menu()
 				KEY_DOWN, KEY_S:
-					menu_index = (menu_index + 1) % 4
+					menu_index = (menu_index + 1) % 3
 					_update_menu()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					_menu_choose(menu_index)
 			return
 		if stone_dialog:
 			if event.keycode == KEY_ESCAPE:
-				if swap_offer != "" or confirm_offer != "":
-					swap_offer = ""
-					swap_free = false
-					confirm_offer = ""
-					_refresh_stone_dialog()
-				elif shop_phase:
-					_stone_choice(_stone_entry_count())  # close shop, open stone
-				else:
-					_stone_choice(2)  # close stone: standard height
+				_stone_choice(2)
 				return
 			match event.keycode:
 				KEY_UP, KEY_W:
-					if swap_offer != "" or confirm_offer != "":
-						swap_index = maxi(swap_index - 1, 0)
-					else:
-						stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
+					stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
 					_refresh_stone_dialog()
 				KEY_DOWN, KEY_S:
-					if swap_offer != "" or confirm_offer != "":
-						swap_index = mini(swap_index + 1, maxi(_swap_options().size() - 1, 0))
-					else:
-						stone_index = (stone_index + 1) % _stone_entry_count()
+					stone_index = (stone_index + 1) % _stone_entry_count()
 					_refresh_stone_dialog()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					_stone_choice(stone_index + 1)
 				KEY_1, KEY_2, KEY_3, KEY_4:
-					var num: int = event.keycode - KEY_1
-					if swap_offer != "" or confirm_offer != "":
-						var opts := _swap_options()
-						if num < opts.size():
-							swap_index = num
-							_stone_choice(0)
-					else:
-						_stone_choice(num + 1)
+					_stone_choice(event.keycode - KEY_1 + 1)
 			return
 		match event.keycode:
 			KEY_1:
@@ -2670,6 +2422,9 @@ func _input(event: InputEvent) -> void:
 			KEY_4:
 				if deck.sturdy > 0: selected = "sturdy"
 			KEY_R: _deck_reset()
+			KEY_BACKSPACE:
+				if not waiting_start and not game_over and not paused:
+					_start_run()
 			KEY_N:
 				if game_over and not name_entry_open:
 					_fresh_start()
@@ -2700,29 +2455,15 @@ func _input(event: InputEvent) -> void:
 		if stone_dialog:
 			match btn:
 				JOY_BUTTON_DPAD_UP:
-					if swap_offer != "" or confirm_offer != "":
-						swap_index = maxi(swap_index - 1, 0)
-					else:
-						stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
+					stone_index = (stone_index - 1 + _stone_entry_count()) % _stone_entry_count()
 					_refresh_stone_dialog()
 				JOY_BUTTON_DPAD_DOWN:
-					if swap_offer != "" or confirm_offer != "":
-						swap_index = mini(swap_index + 1, maxi(_swap_options().size() - 1, 0))
-					else:
-						stone_index = (stone_index + 1) % _stone_entry_count()
+					stone_index = (stone_index + 1) % _stone_entry_count()
 					_refresh_stone_dialog()
 				JOY_BUTTON_A:
 					_stone_choice(stone_index + 1)
 				JOY_BUTTON_B:
-					if swap_offer != "" or confirm_offer != "":
-						swap_offer = ""
-						swap_free = false
-						confirm_offer = ""
-						_refresh_stone_dialog()
-					elif shop_phase:
-						_stone_choice(_stone_entry_count())  # close shop, open stone
-					else:
-						_stone_choice(2)  # close stone: standard height
+					_stone_choice(2)
 			return
 		if name_entry_open:
 			match btn:
@@ -2745,43 +2486,26 @@ func _input(event: InputEvent) -> void:
 			if btn in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]:
 				_close_ranking_panel()
 			return
-		if waiting_start and deck_select_open:
-			match btn:
-				JOY_BUTTON_DPAD_UP:
-					deck_select_index = (deck_select_index + 2) % 3
-					_update_deck_select_ui()
-				JOY_BUTTON_DPAD_DOWN:
-					deck_select_index = (deck_select_index + 1) % 3
-					_update_deck_select_ui()
-				JOY_BUTTON_DPAD_LEFT:
-					_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], -1)
-				JOY_BUTTON_DPAD_RIGHT:
-					_adjust_deck_draft(DECK_EDIT_KEYS[deck_select_index], 1)
-				JOY_BUTTON_A, JOY_BUTTON_START:
-					_confirm_deck_select()
-				JOY_BUTTON_B:
-					_close_deck_select()
-			return
 		if waiting_start and options_open:
 			match btn:
 				JOY_BUTTON_DPAD_UP:
-					options_index = (options_index + 2) % 3
+					options_index = (options_index + 4) % 5
 					_refresh_options_selection()
 				JOY_BUTTON_DPAD_DOWN:
-					options_index = (options_index + 1) % 3
+					options_index = (options_index + 1) % 5
 					_refresh_options_selection()
 				JOY_BUTTON_A:
 					_activate_options_index()
 				JOY_BUTTON_B:
 					_close_options_panel()
 			return
-		if waiting_start and not ranking_open and not deck_select_open:
+		if waiting_start and not ranking_open and not options_open:
 			if btn == JOY_BUTTON_DPAD_UP:
-				menu_index = (menu_index + 3) % 4
+				menu_index = (menu_index + 2) % 3
 				_update_menu()
 				return
 			if btn == JOY_BUTTON_DPAD_DOWN:
-				menu_index = (menu_index + 1) % 4
+				menu_index = (menu_index + 1) % 3
 				_update_menu()
 				return
 			if btn == JOY_BUTTON_A:
@@ -2862,31 +2586,6 @@ func _input(event: InputEvent) -> void:
 				return
 			touch_consumed[event.index] = true
 			return
-		if event.pressed and waiting_start and deck_select_open:
-			for i in deck_minus_buttons.size():
-				var mb2: Button = deck_minus_buttons[i]
-				if mb2 and Rect2(mb2.position, mb2.size).has_point(event.position):
-					touch_consumed[event.index] = true
-					deck_select_index = i
-					_adjust_deck_draft(DECK_EDIT_KEYS[i], -1)
-					return
-			for i in deck_plus_buttons.size():
-				var pb2: Button = deck_plus_buttons[i]
-				if pb2 and Rect2(pb2.position, pb2.size).has_point(event.position):
-					touch_consumed[event.index] = true
-					deck_select_index = i
-					_adjust_deck_draft(DECK_EDIT_KEYS[i], 1)
-					return
-			if deck_confirm_button and Rect2(deck_confirm_button.position, deck_confirm_button.size).has_point(event.position):
-				touch_consumed[event.index] = true
-				_confirm_deck_select()
-				return
-			if deck_close_button and Rect2(deck_close_button.position, deck_close_button.size).has_point(event.position):
-				touch_consumed[event.index] = true
-				_close_deck_select()
-				return
-			touch_consumed[event.index] = true
-			return
 		if event.pressed and waiting_start and options_open:
 			var obtns := _options_buttons()
 			for i in obtns.size():
@@ -2915,20 +2614,9 @@ func _input(event: InputEvent) -> void:
 			if event.position.x >= 320.0 and event.position.x <= 1140.0:
 				var line_h := dialog_label.get_line_height()
 				var text_line := int((event.position.y - dialog_label.position.y) / line_h)
-				if confirm_offer != "":
-					if text_line >= 1 and text_line <= 2:
-						swap_index = text_line - 1
-						_stone_choice(0)
-				elif swap_offer != "":
-					var opt_count := _swap_options().size()
-					if text_line >= 1 and text_line <= opt_count:
-						swap_index = text_line - 1
-						_stone_choice(0)
-				elif text_line >= 1 and text_line <= _stone_entry_count():
-					# Both phases list their entries from line 1 under
-					# a one-line header (shop entries, then heights).
-					stone_index = text_line - 1
-					_stone_choice(text_line)
+				if text_line >= 2 and text_line <= _stone_entry_count() + 1:
+					stone_index = text_line - 2
+					_stone_choice(text_line - 1)
 			touch_consumed[event.index] = true
 			return
 		# Block selector: tap selects, never places/flicks.
@@ -3241,13 +2929,20 @@ func _physics_process(delta: float) -> void:
 	# Standing on a platform does not stop it; once it reaches the
 	# player's height the run ends, grounded or not. Falling below
 	# the line is the same crossing.
-	run_time_left -= delta
-	if run_time_left <= 0.0:
-		run_time_left = 0.0
-		_game_over("time_up")
-		return
+	if best_height_record > 0.0 and not best_line_crossed \
+			and (total_height - player.position.y) >= best_height_record:
+		best_line_crossed = true
+		_show_floating_notice(player.position + Vector2(0, -64), "NEW BEST!")
+	run_elapsed += delta
+	var limit := _current_time_limit()
+	if limit > 0.0:
+		run_time_left -= delta
+		if run_time_left <= 0.0:
+			run_time_left = 0.0
+			_game_over("time_up")
+			return
 	var rise: float = minf(p.tower_rise_speed + p.tower_rise_step * (loop_index + carried_rise_loop),
-		p.tower_rise_max)
+		p.tower_rise_max) * deadline_speed_mult
 	kill_y -= rise * (0.5 if low_bonus else 1.0) * delta
 	camera.position = Vector2(0, current_platform_y - next_distance * 0.5 + 40.0)  # one-screen loop framing
 	var zoom := _target_zoom()
