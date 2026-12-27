@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-27g"
+const BUILD_TAG := "2026-12-27j"
 
 var p = ParamsScript.new()
 
@@ -35,6 +35,7 @@ var deck := {}
 var deck_build := {}
 const BASE_DECK := {"wide": 2, "small": 2, "high": 2, "sturdy": 0}
 var next_bonus_block := ""
+var active_bonus_block := ""
 var selected := "wide"
 var mp := 0.0
 var combo := 0
@@ -363,6 +364,7 @@ func _ready() -> void:
 	name_entry_layer = CanvasLayer.new()
 	name_entry_layer.layer = 6
 	var n_font := SystemFont.new()
+	n_font.font_names = PackedStringArray(["Noto Sans CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "sans-serif"])
 	var n_bg := _make_modal_panel(Vector2(380, 558), Vector2(520, 88))
 	name_entry_layer.add_child(n_bg)
 	var n_title := Label.new()
@@ -395,7 +397,7 @@ func _ready() -> void:
 		name_entry_layer.add_child(hl)
 		name_slot_highlights.append(hl)
 		var up := Button.new()
-		up.text = "▲"
+		up.text = "+"
 		up.position = Vector2(sx, 566)
 		up.size = Vector2(54, 20)
 		up.add_theme_font_override("font", n_font)
@@ -413,7 +415,7 @@ func _ready() -> void:
 		name_entry_layer.add_child(lbl)
 		name_slot_labels.append(lbl)
 		var dn := Button.new()
-		dn.text = "▼"
+		dn.text = "-"
 		dn.position = Vector2(sx, 618)
 		dn.size = Vector2(54, 20)
 		dn.add_theme_font_override("font", n_font)
@@ -1084,7 +1086,7 @@ func _build_hud() -> void:
 	for i in kinds.size():
 		var kind: String = kinds[i]
 		var b := Button.new()
-		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
+		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind] + (" +1" if kind == active_bonus_block else "")
 		b.position = Vector2(495 + i * 110, 640)
 		b.size = Vector2(100, 56)
 		b.pressed.connect(func() -> void:
@@ -1489,7 +1491,7 @@ func _build_touch() -> void:
 	_touch_button("デッキ回復", Vector2(520, 670),
 		func() -> void: _deck_reset(),
 		func() -> void: pass)
-	fresh_button = _touch_button("最初から", Vector2(760, 670),
+	fresh_button = _touch_button("タイトルに戻る", Vector2(800, 670),
 		func() -> void:
 			if game_over:
 				_fresh_start(),
@@ -1526,6 +1528,7 @@ func _fresh_start() -> void:
 	# No carry-over at all: new random deck, deadline speed and saved
 	# MP reset. The local ranking is a record and stays.
 	next_bonus_block = ""
+	active_bonus_block = ""
 	deck_build = BASE_DECK.duplicate()
 	carried_rise_loop = 0
 	carried_loops = 0
@@ -1543,6 +1546,11 @@ func _build_loop_deck() -> Dictionary:
 
 
 func _start_run() -> void:
+	_close_name_entry()
+	last_rank_index = -1
+	carried_rise_loop = 0
+	carried_loops = 0
+	cumulative_mp = 0.0
 	pending_name_entry = false
 	result_show_at_msec = 0
 	if time_clear_bg:
@@ -1551,6 +1559,7 @@ func _start_run() -> void:
 		if c.is_in_group("world"):
 			c.queue_free()
 	next_bonus_block = ""
+	active_bonus_block = ""
 	deck_build = BASE_DECK.duplicate()
 	deck = _build_loop_deck()
 	mp = 0.0
@@ -1776,26 +1785,38 @@ func _placement_blocked(at: Vector2) -> bool:
 	return false
 
 
-func _show_floating_notice(world_pos: Vector2, text: String, color := Color(1.0, 0.86, 0.42)) -> void:
+func _show_floating_notice(world_pos: Vector2, text: String, color := Color(1.0, 0.86, 0.42), screen_space := false) -> void:
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_override("font", SystemFont.new())
-	lbl.add_theme_font_size_override("font_size", 16)
+	var nf := SystemFont.new()
+	nf.font_names = PackedStringArray(["Noto Sans CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "sans-serif"])
+	lbl.add_theme_font_override("font", nf)
+	lbl.add_theme_font_size_override("font_size", 24)
 	lbl.add_theme_color_override("font_color", color)
 	lbl.add_theme_constant_override("outline_size", 4)
 	lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
 	lbl.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	lbl.size = Vector2(220, 28)
-	lbl.position = world_pos + Vector2(-110, -40)
+	lbl.size = Vector2(480, 40)
+	lbl.position = world_pos + Vector2(-240, -20)
 	lbl.z_index = 20
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(lbl)
+	if screen_space:
+		var cl := CanvasLayer.new()
+		cl.layer = 4
+		cl.add_child(lbl)
+		add_child(cl)
+	else:
+		add_child(lbl)
 	var tw := create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(lbl, "position:y", lbl.position.y - 28.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(lbl, "modulate:a", 0.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.finished.connect(lbl.queue_free)
+	tw.tween_property(lbl, "position:y", lbl.position.y - 28.0, 2.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 2.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.finished.connect(func() -> void:
+		var par := lbl.get_parent()
+		lbl.queue_free()
+		if par is CanvasLayer:
+			par.queue_free())
 
 
 func _place_block(at: Vector2) -> void:
@@ -1906,14 +1927,16 @@ func _open_stone_dialog() -> void:
 	stone_dialog = false
 	var split_sec := float(Time.get_ticks_msec() - loop_start_msec) / 1000.0
 	var bonus_kinds := ["wide", "small", "high"]
-	next_bonus_block = bonus_kinds[randi() % bonus_kinds.size()]
+	var bonus: String = bonus_kinds[randi() % bonus_kinds.size()]
+	next_bonus_block = bonus
+	active_bonus_block = bonus
 	var bnames := {"wide": "Slip", "small": "Narrow", "high": "Hop"}
 	pending_next_distance = minf(_progression_distance(loop_index + 1) + 60.0, 560.0)
 	low_bonus = false
 	sfx_loop.play()
-	_log("stone_clear", {"split_sec": split_sec, "bonus": next_bonus_block, "mp": mp})
+	_log("stone_clear", {"split_sec": split_sec, "bonus": bonus, "mp": mp})
 	_complete_loop()
-	_show_floating_notice(player.position + Vector2(0, -72), "CLEAR %.1fs  /  %s +1" % [split_sec, bnames[next_bonus_block]])
+	_show_floating_notice(Vector2(640, 140), "CLEAR %.1fs  /  ボーナス: %s +1" % [split_sec, bnames[bonus]], Color(1.0, 0.86, 0.42), true)
 
 
 func _refresh_stone_dialog() -> void:
@@ -2047,10 +2070,13 @@ func _write_ranking(entries: Array) -> void:
 
 func _save_ranking(height: float) -> Array:
 	var entries := _load_ranking()
+	if height <= 0.0:
+		last_rank_index = -1
+		return entries
 	var spd := int(round(deadline_speed_mult * 100.0))
 	var t_lbl := "INF" if _current_time_limit() <= 0.0 else _current_time_label()
 	var mode_str := t_lbl if spd >= 100 else "%s/%d%%" % [t_lbl, spd]
-	var new_entry := {"name": last_rank_name, "score": height, "mode": mode_str}
+	var new_entry := {"name": "---", "score": height, "mode": mode_str}
 	entries.append(new_entry)
 	entries.sort_custom(func(a, b): return a.score > b.score)
 	entries = entries.slice(0, 10)
@@ -2170,9 +2196,6 @@ func _game_over(reason: String) -> void:
 	if game_over:
 		return
 	game_over = true
-	cumulative_mp += mp
-	carried_rise_loop += loop_index
-	carried_loops += loop_index
 	var is_time_up := reason == "time_up"
 	last_result_time_up = is_time_up
 	if share_button:
@@ -2206,11 +2229,11 @@ func _game_over(reason: String) -> void:
 	gameover_rank_label.visible = true
 	if is_time_up:
 		_close_name_entry()
-	elif last_rank_index >= 0:
+	elif last_rank_index >= 0 and last_rank_index < 5:
 		_open_name_entry()
 	else:
 		_close_name_entry()
-	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "最初からボタンでタイトルへ" if _is_touch() else "N でタイトルへ"]
+	gameover_hint_label.text = "%s で再開  /  %s" % ["Jump" if _is_touch() else "Enter", "タイトルに戻るボタンでタイトルへ" if _is_touch() else "N でタイトルへ"]
 	if deadline_speed_mult >= 0.99 and early_fail_streak >= 3:
 		gameover_hint_label.text += "\nヒント: タイトルの OPTIONS でデッドライン速度 75% も試せます"
 	elif deadline_speed_mult >= 0.99 and early_fail_streak == 2 and blocks_used == 0:
@@ -2261,13 +2284,13 @@ func _update_hud(note: String = "") -> void:
 		hud.text += "   Slider/Jump/Tap/Flick" if _is_touch() else "   A/D Move, Space Jump, Click Place, R Recovery"
 	for kind in selector_buttons:
 		var b: Button = selector_buttons[kind]
-		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind]
+		b.text = {"wide": "Slip", "small": "Narrow", "high": "Hop", "sturdy": "Keystone"}[kind] + (" +1" if kind == active_bonus_block else "")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.modulate = Color(1.4, 1.4, 0.6) if kind == selected else Color(1, 1, 1, 0.75)
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color(0.2, 0.2, 0.3, 0.8)
-		style.border_color = Color(1, 0.9, 0.2) if kind == selected else Color(0.5, 0.5, 0.5, 0.5)
-		style.set_border_width_all(6 if kind == selected else 1)
+		style.border_color = Color(0.35, 0.9, 1.0) if kind == active_bonus_block else (Color(1, 0.9, 0.2) if kind == selected else Color(0.5, 0.5, 0.5, 0.5))
+		style.set_border_width_all(6 if kind == selected or kind == active_bonus_block else 1)
 		b.add_theme_stylebox_override("normal", style)
 		var count: Label = selector_counts.get(kind)
 		if count:
@@ -2398,6 +2421,8 @@ func _input(event: InputEvent) -> void:
 					_confirm_name_entry()
 				KEY_ESCAPE:
 					_close_name_entry()
+				KEY_N:
+					_fresh_start()
 			return
 		if waiting_start:
 			if options_open:
@@ -2779,7 +2804,7 @@ func _physics_process(delta: float) -> void:
 	var show_result := game_over and Time.get_ticks_msec() >= result_show_at_msec
 	if show_result and pending_name_entry:
 		pending_name_entry = false
-		if last_rank_index >= 0:
+		if last_rank_index >= 0 and last_rank_index < 5:
 			_open_name_entry()
 		if fresh_button:
 			fresh_button.visible = true
