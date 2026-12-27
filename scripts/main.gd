@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-27j"
+const BUILD_TAG := "2026-12-27l"
 
 var p = ParamsScript.new()
 
@@ -91,12 +91,18 @@ var dialog_panel: TextureRect
 var dialog_banner: TextureRect
 var dialog_icons: Array[TextureRect] = []
 var gameover_panel: TextureRect
+var result_bg_panel: Panel
 var gameover_banner: TextureRect
 var time_clear_bg: TextureRect
 var result_show_at_msec := 0
 var pending_name_entry := false
 var gameover_rank_label: Label
 var gameover_hint_label: Label
+var gameover_mode_label: Label
+var gameover_score_label: Label
+var gameover_loop_label: Label
+var gameover_combo_label: Label
+var gameover_summary_line: ColorRect
 var gameover_divider: ColorRect
 var menu_layer: CanvasLayer
 var menu_index := 0
@@ -192,6 +198,9 @@ const VIEW_H := 720.0
 func _ready() -> void:
 	var font := load("res://assets/spiral_tower_font.fnt") as Font
 	if font:
+		var jp := load("res://assets/NotoSansJP-subset.ttf") as Font
+		if jp:
+			font.fallbacks = [jp]
 		var theme := Theme.new()
 		theme.default_font = font
 		theme.default_font_size = 16
@@ -243,6 +252,16 @@ func _ready() -> void:
 	time_clear_bg.visible = false
 	time_clear_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gpl.add_child(time_clear_bg)
+	result_bg_panel = _make_modal_panel(Vector2(280, 170), Vector2(720, 376))
+	var rst := StyleBoxFlat.new()
+	rst.bg_color = Color(0.08, 0.11, 0.18, 0.86)
+	rst.border_color = Color(0.76, 0.62, 0.34, 1.0)
+	rst.set_border_width_all(3)
+	rst.set_corner_radius_all(6)
+	result_bg_panel.add_theme_stylebox_override("panel", rst)
+	result_bg_panel.visible = false
+	result_bg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gpl.add_child(result_bg_panel)
 	gpl.add_child(gameover_panel)
 	gameover_banner = TextureRect.new()
 	gameover_banner.texture = load("res://assets/banner-gameover.png")
@@ -308,9 +327,9 @@ func _ready() -> void:
 	gameover_divider.visible = false
 	gameover_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gameover_rank_label = Label.new()
-	gameover_rank_label.position = Vector2(660, 248)
+	gameover_rank_label.position = Vector2(664, 252)
 	gameover_rank_label.size = Vector2(275, 180)
-	gameover_rank_label.add_theme_font_override("font", SystemFont.new())
+	gameover_rank_label.add_theme_font_override("font", load("res://assets/NotoSansJP-subset.ttf"))
 	gameover_rank_label.add_theme_font_size_override("font_size", 18)
 	gameover_rank_label.visible = false
 	gameover_rank_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -318,10 +337,50 @@ func _ready() -> void:
 	gameover_hint_label.position = Vector2(340, 448)
 	gameover_hint_label.size = Vector2(600, 36)
 	gameover_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gameover_hint_label.add_theme_font_override("font", SystemFont.new())
+	gameover_hint_label.add_theme_font_override("font", load("res://assets/NotoSansJP-subset.ttf"))
 	gameover_hint_label.add_theme_font_size_override("font_size", 16)
 	gameover_hint_label.visible = false
 	gameover_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var jp_font: Font = load("res://assets/NotoSansJP-subset.ttf")
+	gameover_mode_label = Label.new()
+	gameover_mode_label.position = Vector2(308, 250)
+	gameover_mode_label.size = Vector2(308, 24)
+	gameover_mode_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gameover_mode_label.add_theme_font_override("font", jp_font)
+	gameover_mode_label.add_theme_font_size_override("font_size", 16)
+	gameover_mode_label.add_theme_color_override("font_color", Color(0.75, 0.86, 0.96))
+	gameover_score_label = Label.new()
+	gameover_score_label.position = Vector2(308, 276)
+	gameover_score_label.size = Vector2(308, 64)
+	gameover_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gameover_score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	gameover_score_label.add_theme_font_override("font", jp_font)
+	gameover_score_label.add_theme_font_size_override("font_size", 46)
+	gameover_score_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.38))
+	gameover_score_label.add_theme_constant_override("outline_size", 6)
+	gameover_score_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	gameover_summary_line = ColorRect.new()
+	gameover_summary_line.position = Vector2(328, 344)
+	gameover_summary_line.size = Vector2(268, 1)
+	gameover_summary_line.color = Color(0.95, 0.82, 0.45, 0.35)
+	gameover_loop_label = Label.new()
+	gameover_loop_label.position = Vector2(308, 356)
+	gameover_loop_label.size = Vector2(148, 64)
+	gameover_loop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gameover_loop_label.add_theme_font_override("font", jp_font)
+	gameover_loop_label.add_theme_font_size_override("font_size", 20)
+	gameover_loop_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.98))
+	gameover_combo_label = Label.new()
+	gameover_combo_label.position = Vector2(468, 356)
+	gameover_combo_label.size = Vector2(148, 64)
+	gameover_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gameover_combo_label.add_theme_font_override("font", jp_font)
+	gameover_combo_label.add_theme_font_size_override("font_size", 20)
+	gameover_combo_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.98))
+	for n in [gameover_mode_label, gameover_score_label, gameover_summary_line, gameover_loop_label, gameover_combo_label]:
+		n.visible = false
+		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ol.add_child(n)
 	ol.add_child(gameover_divider)
 	ol.add_child(gameover_rank_label)
 	ol.add_child(gameover_hint_label)
@@ -643,6 +702,9 @@ func _show_title_ui() -> void:
 		gameover_rank_label.visible = false
 	if gameover_hint_label:
 		gameover_hint_label.visible = false
+	for n in [gameover_mode_label, gameover_score_label, gameover_summary_line, gameover_loop_label, gameover_combo_label]:
+		if n:
+			n.visible = false
 	if gameover_divider:
 		gameover_divider.visible = false
 	if fresh_button:
@@ -1546,6 +1608,8 @@ func _build_loop_deck() -> Dictionary:
 
 
 func _start_run() -> void:
+	if result_bg_panel:
+		result_bg_panel.visible = false
 	_close_name_entry()
 	last_rank_index = -1
 	carried_rise_loop = 0
@@ -2216,7 +2280,9 @@ func _game_over(reason: String) -> void:
 	else:
 		sfx_game_over.play()
 	if gameover_panel:
-		gameover_panel.texture = load("res://assets/pause-panel.png" if is_time_up else "res://assets/gameover-panel.png")
+		gameover_panel.texture = load("res://assets/gameover-panel.png")
+	if result_bg_panel:
+		result_bg_panel.visible = false
 	if gameover_banner:
 		gameover_banner.texture = load("res://assets/banner-result.png" if is_time_up else "res://assets/banner-gameover.png")
 	if reason == "tower" and loop_index == 0:
@@ -2227,6 +2293,14 @@ func _game_over(reason: String) -> void:
 	var rank_text := _format_ranking_text(entries, 5, "【ランキング TOP5】")
 	gameover_rank_label.text = rank_text
 	gameover_rank_label.visible = true
+	var final_height := total_height - player.position.y
+	var spd2 := int(round(deadline_speed_mult * 100.0))
+	var t_lbl2 := "INF" if _current_time_limit() <= 0.0 else _current_time_label()
+	var mode_str2 := t_lbl2 if spd2 >= 100 else "%s / %d%%" % [t_lbl2, spd2]
+	gameover_mode_label.text = "MODE: %s" % mode_str2
+	gameover_score_label.text = "%d m" % int(round(final_height))
+	gameover_loop_label.text = "LOOP\n%d" % loop_index
+	gameover_combo_label.text = "MAX COMBO\n%d" % best_combo
 	if is_time_up:
 		_close_name_entry()
 	elif last_rank_index >= 0 and last_rank_index < 5:
@@ -2810,7 +2884,9 @@ func _physics_process(delta: float) -> void:
 			fresh_button.visible = true
 		if share_button:
 			share_button.visible = true
-	gameover_panel.visible = show_result
+	gameover_panel.visible = show_result and not last_result_time_up
+	if result_bg_panel:
+		result_bg_panel.visible = show_result and last_result_time_up
 	if gameover_banner:
 		gameover_banner.visible = show_result
 	if gameover_divider:
@@ -2819,6 +2895,9 @@ func _physics_process(delta: float) -> void:
 		gameover_rank_label.visible = show_result
 	if gameover_hint_label:
 		gameover_hint_label.visible = show_result
+	for n in [gameover_mode_label, gameover_score_label, gameover_summary_line, gameover_loop_label, gameover_combo_label]:
+		if n:
+			n.visible = show_result
 	if game_over or transitioning or stone_dialog or waiting_start or paused:
 		return
 	var grounded := player.is_on_floor()
