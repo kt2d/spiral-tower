@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#141826"/>
+      <stop offset="55%" stop-color="#1b2234"/>
+      <stop offset="100%" stop-color="#10131e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="45%">
+      <stop offset="0%" stop-color="#3c6e8f" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#2a2244" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#10131e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8e39a"/>
+      <stop offset="50%" stop-color="#d7af5f"/>
+      <stop offset="100%" stop-color="#9e7430"/>
+    </linearGradient>
+    <linearGradient id="subGold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d7af5f" stop-opacity="0"/>
+      <stop offset="25%" stop-color="#f2d586" stop-opacity="0.9"/>
+      <stop offset="75%" stop-color="#f2d586" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#d7af5f" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+
+  <!-- Subtle outer frame -->
+  <rect x="34" y="34" width="1132" height="562" rx="10" fill="none" stroke="#c29b4d" stroke-opacity="0.45" stroke-width="2"/>
+  <rect x="44" y="44" width="1112" height="542" rx="6" fill="none" stroke="#4ac6e8" stroke-opacity="0.16" stroke-width="1"/>
+
+  <!-- Subtle centered spiral / clock ring emblem behind logo -->
+  <g transform="translate(600, 315)" opacity="0.14">
+    <circle r="215" fill="none" stroke="#d7af5f" stroke-width="2" stroke-dasharray="14 10"/>
+    <circle r="185" fill="none" stroke="#4ac6e8" stroke-width="1.5"/>
+    <circle r="150" fill="none" stroke="#d7af5f" stroke-width="1"/>
+  </g>
+
+  <!-- Main Japanese Logo -->
+  <text x="600" y="308"
+        text-anchor="middle"
+        font-family="'Noto Serif CJK JP', 'Noto Serif JP', 'Yu Mincho', 'Hiragino Mincho ProN', serif"
+        font-weight="900"
+        font-size="146"
+        letter-spacing="14"
+        fill="#0b0d14"
+        stroke="#0b0d14"
+        stroke-width="16"
+        stroke-linejoin="round"
+        transform="translate(0, 6)">螺旋の塔</text>
+  <text x="600" y="308"
+        text-anchor="middle"
+        font-family="'Noto Serif CJK JP', 'Noto Serif JP', 'Yu Mincho', 'Hiragino Mincho ProN', serif"
+        font-weight="900"
+        font-size="146"
+        letter-spacing="14"
+        fill="url(#gold)"
+        stroke="#2c2010"
+        stroke-width="3"
+        stroke-linejoin="round">螺旋の塔</text>
+
+  <!-- Gold Divider -->
+  <rect x="330" y="350" width="540" height="3" fill="url(#subGold)"/>
+
+  <!-- English Subtitle -->
+  <text x="600" y="418"
+        text-anchor="middle"
+        font-family="'Georgia', 'Times New Roman', serif"
+        font-weight="700"
+        font-size="44"
+        letter-spacing="16"
+        fill="#0b0d14"
+        transform="translate(0, 3)">SPIRAL TOWER</text>
+  <text x="600" y="418"
+        text-anchor="middle"
+        font-family="'Georgia', 'Times New Roman', serif"
+        font-weight="700"
+        font-size="44"
+        letter-spacing="16"
+        fill="#f0e4c4">SPIRAL TOWER</text>
+</svg>

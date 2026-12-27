@@ -10,7 +10,7 @@ extends Node2D
 const ParamsScript := preload("res://scripts/params.gd")
 # Bump on every zip handed over, so the build on screen can be
 # identified at a glance (start / pause screen title).
-const BUILD_TAG := "2026-12-27f"
+const BUILD_TAG := "2026-12-27g"
 
 var p = ParamsScript.new()
 
@@ -76,6 +76,8 @@ var carried_loops := 0  # loops counted across restarts
 var cumulative_mp := 0.0  # saved MP; carrying the deck over costs 100
 var recovery_pushback_used := false  # deadline pushback once per loop
 var fresh_button: TouchScreenButton
+var share_button: Button
+var last_result_time_up := false
 var dialog_nav_buttons: Array = []  # touch up/down, dialog only
 var dialog_label: Label
 var overlay_label: Label
@@ -643,6 +645,8 @@ func _show_title_ui() -> void:
 		gameover_divider.visible = false
 	if fresh_button:
 		fresh_button.visible = false
+	if share_button:
+		share_button.visible = false
 	if pause_dim:
 		pause_dim.visible = false
 	if pause_panel:
@@ -1491,6 +1495,8 @@ func _build_touch() -> void:
 				_fresh_start(),
 		func() -> void: pass)
 	fresh_button.visible = false
+	if share_button:
+		share_button.visible = false
 	_touch_button("||", Vector2(1210, 70),
 		func() -> void:
 			if waiting_start:
@@ -1608,6 +1614,8 @@ func _start_run() -> void:
 	recovery_pushback_used = false
 	if fresh_button:
 		fresh_button.visible = false
+	if share_button:
+		share_button.visible = false
 	next_distance = p.loop_distance
 	pending_next_distance = -1.0
 	current_platform_y = 0.0
@@ -2140,6 +2148,24 @@ func _close_ranking_panel() -> void:
 		ranking_layer.visible = false
 
 
+func _build_share_text() -> String:
+	var result_str := "タイムクリア" if last_result_time_up else "GAME OVER"
+	var spd := int(round(deadline_speed_mult * 100.0))
+	var mode_str := _current_time_label() if spd >= 100 else "%s/%d%%" % [_current_time_label(), spd]
+	var height_m := int(round(total_height - player.position.y))
+	return "【螺旋の塔】%dm / %d LOOP / 最大%dコンボ / モード:%s (%s)\nhttps://kt2d.github.io/spiral-tower/ #螺旋の塔 #SpiralTower" % [height_m, loop_index, best_combo, mode_str, result_str]
+
+
+func _copy_score_to_clipboard() -> void:
+	var text := _build_share_text()
+	DisplayServer.clipboard_set(text)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(%s); }" % JSON.stringify(text))
+	_show_floating_notice(player.position + Vector2(0, -64), "コピーしました！")
+	if share_button:
+		share_button.text = "コピー済み！"
+
+
 func _game_over(reason: String) -> void:
 	if game_over:
 		return
@@ -2148,6 +2174,10 @@ func _game_over(reason: String) -> void:
 	carried_rise_loop += loop_index
 	carried_loops += loop_index
 	var is_time_up := reason == "time_up"
+	last_result_time_up = is_time_up
+	if share_button:
+		share_button.text = "結果をコピー"
+		share_button.visible = not is_time_up
 	result_show_at_msec = Time.get_ticks_msec() + 1400 if is_time_up else 0
 	pending_name_entry = is_time_up
 	if time_clear_bg:
@@ -2422,6 +2452,9 @@ func _input(event: InputEvent) -> void:
 			KEY_4:
 				if deck.sturdy > 0: selected = "sturdy"
 			KEY_R: _deck_reset()
+			KEY_C:
+				if game_over and not name_entry_open:
+					_copy_score_to_clipboard()
 			KEY_BACKSPACE:
 				if not waiting_start and not game_over and not paused:
 					_start_run()
@@ -2554,6 +2587,10 @@ func _input(event: InputEvent) -> void:
 				and event.position.y > 60.0 and event.position.y < 200.0:
 			touch_consumed[event.index] = true
 			_toggle_fullscreen()
+			return
+		if event.pressed and share_button and share_button.visible and share_button.get_global_rect().has_point(event.position):
+			touch_consumed[event.index] = true
+			_copy_score_to_clipboard()
 			return
 		if paused:
 			if event.pressed and pause_title_button and Rect2(pause_title_button.position, pause_title_button.size).has_point(event.position):
@@ -2746,6 +2783,8 @@ func _physics_process(delta: float) -> void:
 			_open_name_entry()
 		if fresh_button:
 			fresh_button.visible = true
+		if share_button:
+			share_button.visible = true
 	gameover_panel.visible = show_result
 	if gameover_banner:
 		gameover_banner.visible = show_result
